@@ -1,0 +1,337 @@
+# Agent GUI 团队插件 —— 交接总纲 v2.1
+
+> 2026-12-06　v1 之后的进展、实测结论与路线修正。**v1 里三条关键假设被真机推翻，以本文件为准。**
+> **v2.1：路线选 B（寄生原生 agent-team）并已实现；插件已装进 `desktop` profile 并生效。**
+> 代码：`C:\Enter\dsh-plugins\agent-gui-team`（v1 压缩包已解压落地）。
+
+---
+
+## 0. 一句话
+
+**插件已经装在你的 DSH 里，三个工具到位**：`gui_channels` 看通道、`gui_run` 让 GUI 干活、`gui_review` 让 GUI 验收。真机实测：执行 15s、审查 18s。
+
+---
+
+## 1. 本机环境核对（v1 未确认项，现已确认）
+
+| 项 | 实测 | 对项目的影响 |
+|---|---|---|
+| DSH | 0.2.2-rc.5，装在 `%LOCALAPPDATA%\Programs\DeepSeek Harness`，profile = `~/.dsh/profiles/desktop` | M1 可以直接对着真实签名写 |
+| Node | 22.23.2（系统）+ 24.21.0（DSH 内置） | 全局 `WebSocket` 可用，**驱动零依赖**，不用装 puppeteer |
+| WorkBuddy | 5.12.3 / Electron 37 / Chrome 138 | — |
+| CDP 9222 | **本来就开着**，`/json/version` 正常，`/json/list` 有一个 `page` target | v1 的"杀进程冷启动"这一步**不用做** |
+| pnpm / dsh CLI | 均不在 PATH（DSH 内置 pnpm 11.28.5） | 装机走插件页安装，别指望命令行 |
+
+---
+
+## 2. 这一轮做了什么
+
+| 文件 | 状态 | 说明 |
+|---|---|---|
+| `src/drivers/cdp.js` | ✅ 新增 | 手写 CDP 客户端，只用 Node 内置 `WebSocket`：列 target、发命令、求值、轮询 |
+| `src/drivers/workbuddy.js` | ✅ 从 30 行注释变真驱动 | exec / review，含投递前等空闲、超时、授权弹窗检测 |
+| `src/drivers/index.js` | ✅ 新增 | 驱动登记表，按 gui 名建实例 |
+| `src/core/channel-pool.js` | ✅ 新增（Route B） | 租约、排队、残留租约清理、能力筛选 |
+| `src/host.js` | ✅ Route B 重写 | 只注册 `gui_channels` / `gui_run` / `gui_review` |
+| `src/core/store.js` | ✅ 瘦身 | 只留 channels；通道带 `formats` / `identity` / `maxTaskMinutes` |
+| `cordis.patch.yml` | ✅ 改写 | bundle 插入行 + 通道声明（不含 Bot/群） |
+| `package.json` | ✅ 改写 | `dsh.bundle.patch`；**删掉伪造的 `dsBot.ui`**，peer 只留 `cordis` |
+| `test/probe-workbuddy*.mjs` | ✅ 新增 | 只读探针：确认选择器、判断有没有目录弹窗 |
+| `test/live-exec.mjs` / `live-run.mjs` / `live-b.mjs` | ✅ 新增 | 真机往返 / 真机四跳（legacy） / 真机 Route B |
+| `test/gui-tools-smoke.mjs` | ✅ 新增 | 三工具注册、绝对路径校验、能力筛选、并行排队 |
+| `test/entry-check.mjs` | ✅ 新增 | 按 loader 方式调入口 + 真实 patch 配置 |
+| `test/host-smoke.mjs` | ⚠️ 旧版冒烟 | 针对 legacy `team_submit/team_status`，Route B 后不再适用，留档 |
+| `test/run.mjs` | ✅ 6/6 仍通过 | legacy 四跳的回归保护 |
+
+Route B 重写后顺手修掉的问题：
+
+1. **`defaultAnalyze` 丢任务正文**：只用了 `expects[].brief`，执行 Bot 只看到"输出一份 md"，内容全靠猜。现在把 `brief.md` 那份正文带上。
+2. **任务号用 UTC 日期**：`toISOString()` 在 UTC+8 的凌晨会把单派到前一天。改成按本地日期。
+3. **`meta.brief` 没落盘**：`createTask` 现在把 brief 写进 meta。
+4. **残留租约堵死通道**：进程崩溃后 `status: busy` 会永久占着通道。现在池子启动时统一清成 idle。
+
+---
+
+## 3. 实测证据（可复现）
+
+### 3.1 最小往返：GUI 能不能按绝对路径落盘
+
+`node test/live-exec.mjs` → 20 秒后文件出现，内容正确（标题 + 时间 + "驱动可用"）。
+
+### 3.2 完整四跳
+
+`node test/live-run.mjs`，日志原文：
+
+```
+planning 主 Bot 分析：agent-gui-team 插件自述
+dispatch 主 Bot → 执行员-阿杰：md
+  [workbuddy/执行员-阿杰] 投递 md，基线 已完成×3
+  [workbuddy] 完成 plugin-self-description.md（18s）
+exec-done 执行员-阿杰 完成，产出 1 个文件
+review 审查员-小柯 审查通过
+report 主 Bot 汇总，回给用户
+report done
+```
+
+产物：`.scratch/team-live/tasks/T-20261206-0001/`
+- `output/plugin-self-description.md`（1324 B）
+- `review/T-20261206-0001.review.md`（658 B，逐项核查 + 结论"通过"）
+- `report.md`、`meta.json`（完整 history）、每步一个 git commit
+
+### 3.3 Route B 三工具真机
+
+`node test/live-b.mjs`，日志原文：
+
+```
+[workbuddy/?] 投递 md，基线 已完成×3
+[workbuddy] 完成 why-filesystem-artifacts.md（15s）
+通道 ch-01 归还（15s）
+[gui_run] 15s
+完成（ch-01，15s）  产物：why-filesystem-artifacts.md
+
+通道 ch-01 归还（18s）
+[gui_review] 通过
+结论文件：...\.review\R-20261206-012028.review.md
+```
+
+同一套驱动，换成"两个无状态工具"，不再有 Bot/群/任务状态机——这就是 B 的收益。
+
+### 3.4 身份与前置提示词（2026-12-06 追加）
+
+B 之后没有 Bot 对象，但"人设"需求落到通道上。通道新增四个字段，全部进投递正文，每次原样带上：
+
+| 字段 | 投递位置 | 用于 |
+|---|---|---|
+| `identity` | 第一行「你是「X」」 | `gui_run` |
+| `prompt` | 「【常驻要求】」段 | `gui_run` |
+| `reviewIdentity` | 第一行 | `gui_review` |
+| `reviewPrompt` | 「【常驻要求】」段 | `gui_review` |
+
+执行与审查分两套，是为了不让"怎么干活"的偏好污染"怎么验收"的标准。
+
+实现：`src/drivers/workbuddy.js` 导出 `buildExecPromptText` / `buildReviewPromptText`（纯函数，可单测）；`store.js` 的 `addChannel` / `syncChannel` 支持四字段，`syncChannel` 接受空字符串表示清空；`host.js` 组装 `bot: {identity, prompt}` 传驱动。`gui_review` 也新增 `identity` 参数可单次覆盖审查员名字。
+
+验证：`node test/prompt-test.mjs`（顺序、原样保留、缺省不留空段、落盘、清空）+ `node test/entry-check.mjs`（真实 patch 配置解析后 ch-01 带上四个字段）。
+
+**边界**：GUI 只有对话，没有 system 通道，所以"常驻要求"只能随每条消息投递——语义等价，代价是每条消息多几百字。WorkBuddy 自己的「个性化设置」也会叠加，两处冲突时以更具体、更靠后的那段为准，写的时候别来回改口径。
+
+### 3.5 设置页（界面里改人设）
+
+用户要求「在 DSH 界面里设置」，于是把人设做成原生设置页。
+
+**机制**（读官方文档 + 源码确认，非猜测）：
+- `docs/cookbook/adding-a-settings-card.md`：字段要 `.volatile()` 才会被 settings 投影成表单；`@deepseek-ai/schemastery` 的 `.volatile()` 是唯一入口。
+- `docs/subsystems/settings.md`：表单 namespace = profile entry id（我们就是 `agent-gui-team`）；写走 ConfigEditor，落 profile 的 cordis 补丁。
+- 槽位契约：`settings.section` 是 `kind:list, scope:root`，注册参数 `{name,id,order,label,locale}`（照 `ui-settings-general` 的 `general` 分区抄的）。
+- 客户端读写在 `ctx.configForms.get(entryId)`：`getSnapshot/subscribe/set/unset/mutate`（`dsh-client-ui-settings/src/client/config-form-types.ts`）。
+
+**改动**：
+1. `plugin.js` 导出 `Config`（schemastery），四个顶层 volatile 字段：`identity/prompt/reviewIdentity/reviewPrompt`；通道保留同名同义字段做兜底。
+2. `src/host.js` 加 `live()`：兼容 volatile 引用（有 `.get()`）和普通值，空串一律当没设；三个工具与 `gui_channels` 都按「参数 > 顶层 > 通道 > label」取人设。
+3. `client.js`：`__ModuleLoader__.load({id:'agent-gui-team', factory})`，手写（不引打包器），`inject:['slots','configForms']`，注册 `settings.section` id `agent-gui-team`，四个输入框 + 保存。
+4. `package.json`：`exports['./client']`、`dsh.client = {platform:'web', inject:['@deepseek-ai/dsh-client-ui-settings']}`；依赖 `@deepseek-ai/schemastery@3.19.0`（npm 上公开，与 DSH 自带同版本，装进插件自己的 node_modules 解决 link 安装的 realpath 解析）。
+5. `cordis.patch.yml`：人设字段上移到 config 顶层，通道只留结构。
+
+**验证**：`node test/config-schema-test.mjs`（真实 patch 过 schema / volatile 元信息在 / 默认值补齐 / 类型错误被拒 / 老配置兼容 / 客户端 factory 注册正确）。四套旧测试仍绿。
+
+**未验证**：页面实际渲染要重启 DSH 才能看，本轮未做（重启会掐断当前会话）。
+
+**一个坑**：`.volatile()` 必须留着，写完文件后要复查 schema 的 `meta.volatile`——工具链/格式化有可能把它抹掉，抹掉后表单就静默消失（`Config.dict.identity.meta` 里看不到 `volatile:true`）。
+
+### 3.6 Bot 名单（一个 Bot 一套人设）
+
+用户要「像 ds-bot 那样的 bot 列表，每个 bot 可以单独设身份和提示词」。
+
+**关键约束（读源码确认）**：`dsh-settings/src/schema.ts` 的 `volatileForm()` 只递归 `type === 'object'`，**不会进数组**。所以 `bots: z.array(...)` 里逐字段 volatile 是没用的——表单根本看不到数组。解法是把**整块数组**标 volatile（`z.array(...).volatile()`）：`volatileForm` 会在 `schema.meta.volatile` 处直接 `plainSchema(schema)` 收下整个数组，`projectForm` 也原样返回数组值。客户端就能读到整个名单，保存用 `{op:'set', path:['bots'], value:[...]}` 一次写回（`isVolatilePath(['bots'])` 为真，Host 不拒）。
+
+**改动**：
+1. `plugin.js`：`bots` 数组（id/name/identity/prompt/reviewIdentity/reviewPrompt/formats），整块 volatile。
+2. `src/host.js`：`readBots(cfg)` 摊平引用；`personaFor(cfg,{bot,identity,scope})` 统一算人设，优先级「参数 identity > Bot > 全局默认 > 通道 > 通道名」，点名不到抛 `NO_BOT` 并列出可选项；`gui_run` / `gui_review` 新增 `bot` 参数；`gui_channels` 列出 Bot 名单。
+3. `client.js`：设置页改为「默认人设 + Bot 名单」两段，Bot 卡片可改名/改 id/增删，格式用逗号分隔，保存走 `form.mutate(ops)`。
+4. `cordis.patch.yml`：给两个示例 Bot（ppt / doc）。
+
+**验证**：`node test/bots-test.mjs`（解析、id 与名字命中、参数覆盖、审查视角、NO_BOT、空配置、数组 volatile 元信息）+ 原有五套。
+
+**槽位事实（对"聊天列表"的答复边界）**：DSH 没有「左侧会话列表 / 主导航」槽位，可用的是 `sidebar.right.pane.tab`、`settings.section`、`shell.overlay`。所以 Bot 列表只能落成设置分区，不是左侧会话条目；要每个 Bot 独立上下文，走原生 agent-team 的 subagent（`team_task_create` / `subagent`），本插件只提供人设与那只手。
+
+### 3.7 对齐 ds-bot：Bot 绑手 + 聊天界面的 Bot 条
+
+用户贴了 `https://github.com/Fei-Craft/DS-Bot`，要「加 bot → 在聊天界面里设它的 agent（我们是 GUI）、名字、提示词」。
+
+**读了 ds-bot 的 README**：它是 DSH 的完整复刻发行版（可改侧边栏、每个 bot 一条长会话、群聊、local agent CLI 绑成 bot）。我们作为第三方插件**无法**做到左侧会话列表——DSH 只暴露 `conversation.composer.dock` / `settings.section` / `sidebar.right.pane.tab` 这些槽位。所以取了等价物：**聊天输入框上方的 Bot 条**。
+
+**改动**：
+1. `plugin.js`：`bots[]` 增 `channelId`（绑哪只手）；新增顶层 volatile `activeBot`。
+2. `src/host.js`：`personaFor` 在未点名时回落到 `activeBot`（指向已删的 Bot 会报 `NO_BOT`，不悄悄降级）；`gui_run`/`gui_review` 的通道优先级变为「参数 > Bot 绑定的 > 任意空闲」；`gui_channels` 标出当前 Bot（`▸`）和每人的「手」。
+3. `client.js` 重写：一份 `useDoc(form)` 驱动两处界面——
+   - `conversation.composer.dock`：`Bot [下拉] [设置]`，下拉写 `activeBot`（`form.set`），「设置」展开就地改该 Bot 的身份/提示词；无选中时改默认人设。
+   - `settings.section`：全屏版名单，含名字/id/绑手/四个提示词/格式/增删。
+4. `cordis.patch.yml`：两个示例 Bot 带上 `channelId: ch-01` + `activeBot: ''`。
+
+**验证**：`bots-test.mjs` 补了 activeBot 回落、`channelId` 读取、ghost activeBot 报错；`config-schema-test.mjs` 改为断言**两个**槽位都注册（`settings.section` + `conversation.composer.dock`）。六套测试全绿。
+
+**仍未验证**：两处界面的真实渲染（要重启 DSH）。
+
+### 3.8 收口：删掉设置分区，管理全在聊天里
+
+用户要求「设置里删掉 Agent GUI 团队，界面像 ds-bot 一样，打开就是聊天输入」。
+
+**做了的**：`client.js` 只保留一个槽位 `conversation.composer.dock`，`settings.section` 注册整段删除。Bot 条的「管理」展开后是完整的 CRUD：名字 / id / 绑定的手 / 身份 / 提示词 / 审查人设 / 格式 / 新增 / 删除；未选 Bot 时改默认人设。新增 Bot 会自动切过去（`activeBot`），删除会清空选中。
+
+**做不到的（事实，不是偷懒）**：应用外壳改不了。侧边栏、会话列表、首屏布局属于 DSH 本体；插件只能往既有槽位里塞内容。ds-bot 之所以"打开就是 chat + 左侧 bot 列表"，是因为它是 DSH 的整包发行版，直接改了 `packages/client/ui-sidebar` 与 Session 选择逻辑。第三方插件没有这条路径，除非改 DSH 安装目录（会被升级覆盖，且属于改宿主）。
+
+**测试影响**：`config-schema-test.mjs` 改为断言「只注册一个槽位，且不是 settings.section」。
+
+---
+
+## 4. 被推翻的假设（v1 请以本节为准）
+
+| v1 的说法 | 实测结果 | 后果 |
+|---|---|---|
+| **CWD 决策**「WorkBuddy 工作目录可固定，产物直落任务目录」 | 不必固定。**给绝对路径就能写**；会话工作区是"项目分组"，按任务切不现实 | 少一整套机制：不用每任务建工作区，不用同步搬运。一个通道复用一个会话即可 |
+| 「完成判定靠『已完成』计数基线」 | **不成立**。`.cr-document` 是虚拟列表，老节点卸载，计数会停住/倒退 | 改成「目标目录指纹变了 + 停止按钮消失」，多确认一拍防误判 |
+| 「UI 用 `package.json` 的 `dsBot.ui`」 | **DSH 里没有这个字段**（全盘 grep 无 `dsBot`）。真实字段是 `dsh.client`，且 client 入口必须打成 `window.__ModuleLoader__.load({id,factory})` 形态 | M3 需要专门的 client 打包，不能手写 ESM |
+| 「发送按钮可用 = 空闲」 | 空输入时按钮**本来就是 disabled** | 空闲只认「停止」按钮不存在 |
+| v1 步骤 2「杀进程冷启动带 9222」 | 端口本来就开着 | 探针直接连，别动用户正在用的 WorkBuddy |
+
+---
+
+## 5. 一个必须知道的重叠：DSH 自带 `agent-team`
+
+DSH 0.2.2-rc.5 已内置 `@deepseek-ai/dsh-agent-team` + `dsh-tool-agent-team` + `dsh-client-ui-agent-team`：
+
+- subagent 树就是"团队"，`subagent` / `subagent_fork` / `send_message` / `list_agents` 创建与通信；
+- 持久化共享任务板，工具 `team_task_create/list/get/update`，CAS 修订号、依赖、write scopes；
+- 自带看板 UI（`conversation.session.header.actions.subagent.footer`）。
+
+**结论：不要重做任务板。** 本插件的不可替代价值只有一条——**给团队装上 GUI 的手**（WorkBuddy 通过 CDP 真干活、落文件）。
+
+### 已选：路线 B（2026-12-06 用户拍板）
+
+- 原生 `agent-team` 管「谁做什么」：subagent、共享任务板、依赖、看板 UI、成员记忆。
+- 本插件只管「谁真的动手」：通道、投递、等完成、验产物。
+- 已删掉本插件自带的 Bot / 群 / 任务状态机 / 四跳调度（`pipeline.js` 保留作 mock 测试与参考实现，不再接线）。
+- 对外只有三个工具：`gui_channels` / `gui_run` / `gui_review`。
+- 因此 **M3 看板、M3b 记忆 Bot 都不需要再做**，原生看板已经在会话头部。
+
+---
+
+## 6. 剩余任务表（更新）
+
+| 编号 | 任务 | 验收 | 状态 |
+|---|---|---|---|
+| M0 | 核心数据层 + 四跳 + mock | 6/6 通过 | ✅ 保留为参考实现 |
+| M1 | DSH 接入 | 工具能注册、能调 | ✅ `gui_channels` / `gui_run` / `gui_review` |
+| **M1a** | **装进 desktop profile** | 重启后插件生效 | ✅ 已装（`dsh plugin add file:` 自动加入 bundles）；内核已验证，剩「开会话看到工具」一步 |
+| M2 | WorkBuddy 真驱动 | 一句话投进去拿到产物 | ✅ 15s 实测 |
+| M2b | 完成判定与产物校验 | 目录指纹 + 停止按钮 | ✅ 已并入驱动 |
+| M1b | 设置页（通道与能力表） | 能改通道/格式 | ⬜ 现在改 `cordis.patch.yml` 即可，非刚需 |
+| M3 | 群聊/看板 UI | 右侧面板 | ❌ 路线 B 下取消（复用原生看板） |
+| M3b | 记忆 Bot | — | ❌ 路线 B 下取消 |
+| M4 | 多应用 GUI 抽象（manifest） | 接第二个 GUI 只写一个 manifest | ⬜ 驱动表已集中，接新 GUI ≈ 加一个 driver |
+| M4b | 通道池化 / 优先级 | 真并行 | ⬜ 池已支持多通道与排队，缺的是第二个 GUI 实例 |
+
+---
+
+## 7. 下一步（按顺序）
+
+1. **开个会话确认工具在**：新会话里说「用 gui_channels 看有几条通道」。看到 `ch-01 / workbuddy / 空闲` 就算装机彻底完成。
+2. **试一次真实用法**：让 agent 用原生 team 建任务 → 用 `gui_run` 把活交给 WorkBuddy → `gui_review` 验收。这一步能验证 Route B 和原生任务板配合顺不顺。
+3. **改配置不用改代码**：通道能力在 `cordis.patch.yml` 的 `config.team.channels` 里（`formats`、`identity`、`maxTaskMinutes`），改完重启。
+4. **接第二个 GUI**（M4）：照 `workbuddy.js` 的 exec/review 接口写一个 driver，在 `drivers/index.js` 登记，通道配置里换 `gui` 名即可。
+5. **稳定性**：连续跑 5 单看通道是否串（V-6）、授权弹窗（V-4）会不会真的被判成 `APPROVAL_STUCK`。
+
+---
+
+## 7.1 装机记录（可回滚）
+
+- 装：`dsh plugin --profile desktop add file:C:\Enter\dsh-plugins\agent-gui-team`
+- 结果：`profile/package.json` 增加依赖，`dsh.profile.bundles` 末尾追加 `agent-gui-team`
+- 备份：`~/.dsh/profiles/desktop/.bak-agent-gui-team-20261206011728/`（package.json + pnpm-lock.yaml）
+- 卸载：`dsh plugin --profile desktop remove agent-gui-team`
+
+---
+
+## 8. 风险现状
+
+| 编号 | 风险 | 现状 |
+|---|---|---|
+| V-1 | 单实例 → 并发 1 | 仍在。host 已按串行队列设计，不假装能并行 |
+| V-2 | 审查也占通道 | 仍在。一次任务两段 GUI，吞吐减半 |
+| V-3 | 版本升级换选择器 | 已收敛到 `SELECTORS` 常量，一处改 |
+| V-4 | 授权弹窗卡死 | 驱动每拍检查 `[role=dialog]` 关键词 → `APPROVAL_STUCK`，未真机验证 |
+| V-5 | 报完成但没产物 | 已按"目录指纹"判定，报完成没产物 → `PARSE_SUSPECT` 交人工 |
+| V-6 | 重派前旧通道没真停 | 投递前等「停止」消失（最多 60s），否则 `CHANNEL_NOT_IDLE` |
+| V-7 | 记忆 Bot 读什么 | 未动 |
+| V-8 | 单人/多人 | 未动；运行时目录按 DSH home 单实例假设 |
+
+> （注：部分内容由豆包 AI 生成）
+
+---
+
+## §3.9 接成 DSH 模型路由（2026-12-06，已真机验证）
+
+**做什么**：把 WorkBuddy 注册成 DSH 的 LLM provider（路由 `agent-gui`，模型 `workbuddy`），
+ds-bot 给它某个 Bot 选上这个模型，那个 Bot 的回复就由 GUI 产出。ds-bot 一行没改，升级无痛。
+
+**新增文件**
+- `agent-gui-team/llm.js`：入口，`inject: ['llm']`，`ctx.effect(() => ctx.llm.registerAdapter(['agent-gui'], adapter))`
+- `agent-gui-team/src/llm/adapter.js`：适配器（`providerInfo` / `providerRetryPolicy` / `listModels` / `resolveModel` / `stream`）
+- `agent-gui-team/src/llm/gui-sessions.js`：`sessionId → GUI 会话标题` 映射，落 `$DSH_HOME/agent-team/gui-sessions.json`
+- `agent-gui-team/src/drivers/workbuddy-chat.js`：会话级驱动（列卡/切卡/新建/投递/等答完/抽正文）
+- `cordis.patch.yml` 第二行 `agent-gui-llm`；`package.json` 加 `exports['./llm']`
+
+**契约要点（读 `dsh-llm/src/index.ts` 得到的，不是猜的）**
+- 注册期会调 `adapter.providerInfo(provider)`（id 必须等于路由、name 非空）与 `adapter.providerRetryPolicy(provider)`
+- `resolveModel` 返回 `context: { contextWindow }`（不是平铺字段）+ 可选 `defaultMaxTokens`
+- 重试策略给 `{ mode:'normal', maxRetries:0 }`
+- chunk 顺序：`block-start` → `text-delta` → `block-end` → `finish`；失败走 `finish{kind:'aborted',failure:{code,message}}`
+- `purpose`：`session-title`/`compaction`/`handoff` 本地兜底；`steward`/`aside`/`auto-review` 直接失败
+
+**GUI 侧的四个新坑（都已修）**
+1. 「新建任务」有两个入口，必须点左侧 tab（`conversation-list-tab-button`），侧栏小图标点了没反应
+2. 点 tab 后 `.cr-document` 消失（chars=-1），"新建成功"要按页面变化判，不看卡片数
+3. 会话标题会从"用户原话"变成"模型短标题"，查找要三级退化 + 每轮回写
+4. 切完会话输入框几何会漂，插入要重试（最多 3 次），并清残留草稿
+
+**验证**：`llm-adapter-test`（不碰窗口）、`llm-entry-test`（入口+patch）、`live-two-bots`（真机：A 记得暗号、B 不知道）。
+
+**下一步**：重启 DSH → 在 ds-bot 的 Bot 设置里选「WorkBuddy（Agent GUI）」→ 目视确认出现在选择器里。
+
+---
+
+## §3.10 进「本地 Agent」列表（2026-12-06）
+
+上一版只解决"模型选择器里能选到 WorkBuddy"。ds-bot 的「创建 Bot › 本地 Agent」是另一套：
+只认自己的引擎 + 用户加的 **ACP 兼容 CLI**。所以补了一层 ACP 服务端。
+
+- `bin/workbuddy-gui.cmd`（纯 ASCII；写死 `C:\Program Files\nodejs\node.exe`，因为 ds-bot 用干净环境起 CLI）
+- `bin/workbuddy-acp.mjs`（确认窗口在 → 接 stdio）
+- `src/acp/server.js`（`initialize` / `session/new` / `session/load` / `session/prompt` / `session/cancel`）
+- `bin/install-dsbot-agent.mjs`（写 `~/.dsh/bot/state.json` 的 `localAgents.custom[]`；要求 DSH 已退出；
+  `--rename-group` 把分组标题改成「已接入 Agent GUI」，改 `ds-bot/client.js`，升级后要重跑）
+
+一个 ACP 会话 = 一张 WorkBuddy 会话卡（映射同 `gui-sessions.json`），所以每 Bot 上下文仍隔离。
+ds-bot 把团队指令 + Bot 身份 + 本轮消息拼进第一次 prompt，这层原样转发。
+
+验证：`test/acp-test.mjs`（协议全流程）、`test/live-acp.mjs`（真机 11s 回话）、
+干净环境 cmd 启动测试。
+
+### 3.11 回复提取修正（2026-12-06）
+
+用户重启 DSH 后发的第一条消息，Bot 聊天框里显示的回答是错的（GUI 实际已完成）。
+根因是 `ask()` 用"发送前文本 → 发送后文本"的公共前缀差值取回答，而 WorkBuddy 的虚拟列表
+在新会话里仍挂着上一段对话的节点（实测发送前 chars=221、已含 2 个「已完成」），差值截错位置；
+完成判据又只看"文字连续静止"，运行中界面会长时间停在"等待模型响应"，于是提前收尾。
+
+改法（`src/drivers/workbuddy-chat.js`）：
+
+- `extractReply()`：取**最后一个「已完成」之后、"共消耗"之前**，逐行剔 UI 痕迹；
+  结构在但这段为空就返回空，不回退把回显当回答；结构不在才退回 `cleanReply`。
+- 完成判据：`「已完成」计数 > 投递前基线` 且 `!running`；辅以"文字动过 + 连续静止"兜底。
+- 连带修掉会话名记错：新建会话那一轮不吃 `selected`（此时界面还高亮着上一个会话），
+  改用"发送前没有、现在还多出来"的卡。这个 bug 会让 Bot 下一轮跑到别人的会话里说话。
+- `matchCardIndex()`：模糊命中多张近似标题时按前缀重合挑最像，并列则返回 -1，宁可新开。
+
+验证：`reply-extract-test.mjs`、`match-card-test.mjs`（离线）、`live-acp-long.mjs`、
+`live-two-bots.mjs`（真机）。`test/host-smoke.mjs` 里过时的工具名断言同步修好。

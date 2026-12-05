@@ -1,0 +1,16 @@
+# 依赖
+node_modules/
+.pnpm-store/
+
+# 本地临时产物
+.scratch/
+*.log
+*.bak
+*.bak-*
+
+# 打包产物（可随时重新生成）
+*.zip
+
+# 系统
+.DS_Store
+Thumbs.db

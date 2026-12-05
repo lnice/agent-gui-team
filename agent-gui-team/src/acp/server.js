@@ -1,0 +1,211 @@
+/**
+ * ACP（Agent Client Protocol）服务端：让 WorkBuddy 在 ds-bot 眼里像一个"本地 Agent CLI"。
+ *
+ * 为什么要绕这一层：ds-bot 的「本地 Agent」列表只认它自己那套引擎（claude/codex/acp），
+ * 自定义项的唯一入口是 **ACP 兼容 CLI**（`local-agent-add` → `local-acp:<id>`）。
+ * 所以在「创建 Bot › 本地 Agent」里要看见 WorkBuddy，就必须有人以 CLI 的身份说 ACP。
+ *
+ * 协议（ndjson，一行一条 JSON-RPC；照 ds-bot 的 acp.js 客户端实现对齐）：
+ *   → initialize        ← protocolVersion / agentCapabilities / agentInfo
+ *   → session/new       ← { sessionId, modes: [], models: [] }
+ *   → session/load      ← 同上（恢复已存会话）
+ *   → session/prompt    ← 先流 session/update(agent_message_chunk)，再 { stopReason }
+ *   → session/cancel    （通知）中断当前这轮
+ *
+ * 每个 ACP 会话 = 一张 WorkBuddy 会话卡，所以 ds-bot 里每个 Bot 的上下文天然分开。
+ */
+import { randomUUID } from 'node:crypto'
+
+const VERSION = '0.1.0'
+
+const rpcError = (code, message, data) => Object.assign(new Error(message), { code, data })
+
+/** 把长文本切成小段，前端看起来才像"正在说" */
+export function chunkText(text, size = 80) {
+  const source = String(text ?? '')
+  if (!source) return []
+  const out = []
+  for (let i = 0; i < source.length; i += size) out.push(source.slice(i, i + size))
+  return out
+}
+
+/** 从 ACP 的 prompt 块里取文字（图片块直接忽略：GUI 不吃粘贴图） */
+export function promptTextOf(prompt) {
+  if (typeof prompt === 'string') return prompt.trim()
+  const blocks = Array.isArray(prompt) ? prompt : []
+  return blocks
+    .filter(b => b && (b.type === 'text' || typeof b.text === 'string') && typeof b.text === 'string')
+    .map(b => b.text)
+    .join('\n')
+    .trim()
+}
+
+/**
+ * @param {object} deps
+ * @param {object} deps.chat      会话级 GUI 驱动（createChatGui 的返回，或测试替身）
+ * @param {object} deps.sessions  createSessionMap 的返回（键用 ACP sessionId）
+ * @param {Function} [deps.log]
+ * @param {string} [deps.cwd]     默认工作目录（ACP 每会话会给 cwd，这里只做记录）
+ */
+export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd() }) {
+  const send = message => write(message)
+  const reply = (id, result) => send({ jsonrpc: '2.0', id, result })
+  const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } })
+  const notify = (method, params) => send({ jsonrpc: '2.0', method, params })
+
+  /** acpSessionId → { label, cwd, controller } */
+  const live = new Map()
+  let gate = Promise.resolve()
+
+  const serial = fn => {
+    const next = gate.then(fn, fn)
+    gate = next.catch(() => {})
+    return next
+  }
+
+  /** 确保这个 ACP 会话有对应的 GUI 会话卡 */
+  async function ensureConversation(acpId, cwd) {
+    const entry = live.get(acpId)
+    const known = sessions.get(acpId)?.label
+    if (known && await chat.openConversation(known)) return
+    await chat.newConversation()
+    if (entry) entry.cwd = cwd ?? entry.cwd
+  }
+
+  async function runPrompt(acpId, text, signal) {
+    const entry = live.get(acpId)
+    if (!entry) throw rpcError(-32002, 'Unknown session')
+    if (!text) return { stopReason: 'end_turn' }
+
+    await ensureConversation(acpId, entry.cwd)
+    // ACP 没有独立的 system 通道：ds-bot 会把团队指令、Bot 身份和本轮消息一起
+    // 拼进这次 prompt 的文字里，所以这里原样交给 GUI，不再套我们自己的抬头。
+    let res
+    try {
+      res = await chat.ask(text, { signal, timeoutMs: 10 * 60_000 })
+    } catch (error) {
+      // 被取消不是故障：ds-bot 等着 cancelled 这个词
+      if (signal?.aborted || error?.code === 'ABORTED') return { stopReason: 'cancelled' }
+      throw error
+    }
+
+    // 先告诉它这张卡现在叫什么，再流式吐字
+    if (res.conversationLabel) sessions.set(acpId, res.conversationLabel)
+    for (const piece of chunkText(res.text)) {
+      if (signal?.aborted) break
+      notify('session/update', {
+        sessionId: acpId,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: piece } },
+      })
+      await new Promise(r => setTimeout(r, 15))
+    }
+    return { stopReason: signal?.aborted ? 'cancelled' : 'end_turn', usage: { calls: 1 } }
+  }
+
+  const handlers = {
+    initialize(params) {
+      return {
+        protocolVersion: params?.protocolVersion ?? 1,
+        agentCapabilities: {
+          // GUI 不吃图片块、不接 MCP、不支持断线重连的会话重放
+          promptCapabilities: { image: false, audio: false, embeddedContext: false },
+          mcpCapabilities: { http: false, sse: false },
+          sessionCapabilities: { close: {} },
+        },
+        agentInfo: { name: 'WorkBuddy GUI', version: VERSION },
+      }
+    },
+
+    'session/new'(params) {
+      const acpId = `gui-${randomUUID()}`
+      live.set(acpId, { label: '', cwd: params?.cwd ?? defaultCwd, controller: null })
+      log(`新会话 ${acpId}（cwd=${params?.cwd ?? defaultCwd}）`)
+      return { sessionId: acpId, modes: [], models: [] }
+    },
+
+    'session/load'(params) {
+      const acpId = String(params?.sessionId ?? '')
+      if (!acpId) throw rpcError(-32602, 'sessionId is required')
+      const known = sessions.get(acpId)
+      if (!known) throw rpcError(-32002, `Unknown session ${acpId}`)
+      live.set(acpId, { label: known.label, cwd: params?.cwd ?? defaultCwd, controller: null })
+      log(`恢复会话 ${acpId} → 「${known.label}」`)
+      return { modes: [], models: [] }
+    },
+
+    'session/prompt'(params) {
+      const acpId = String(params?.sessionId ?? '')
+      if (!live.has(acpId)) throw rpcError(-32002, 'Unknown session')
+      const text = promptTextOf(params?.prompt)
+      // 全局只有一个 GUI 窗口：排队
+      return serial(async () => {
+        const controller = new AbortController()
+        live.get(acpId).controller = controller
+        try {
+          return await runPrompt(acpId, text, controller.signal)
+        } finally {
+          if (live.get(acpId)?.controller === controller) live.get(acpId).controller = null
+        }
+      })
+    },
+
+    'session/close'(params) {
+      const acpId = String(params?.sessionId ?? '')
+      live.get(acpId)?.controller?.abort()
+      live.delete(acpId)
+      return {}
+    },
+
+    // 我们不上报 models/modes/configOptions，这些调用按空操作回，避免 ds-bot 反复退避重试
+    'session/set_model': () => ({}),
+    'session/set_mode': () => ({}),
+    'session/set_config_option': () => ({}),
+  }
+
+  function onNotification(method, params) {
+    if (method === 'session/cancel') {
+      const acpId = String(params?.sessionId ?? '')
+      live.get(acpId)?.controller?.abort()
+    }
+  }
+
+  function onLine(line) {
+    let message
+    try { message = JSON.parse(line) } catch { return }
+    if (!message || typeof message !== 'object' || typeof message.method !== 'string') return
+
+    const { id, method, params } = message
+    if (id === undefined) { onNotification(method, params); return }
+
+    const handler = handlers[method]
+    if (!handler) { fail(id, -32601, `method not found: ${method}`); return }
+    try {
+      const out = handler(params)
+      Promise.resolve(out).then(
+        result => reply(id, result ?? {}),
+        error => fail(id, error?.code ?? -32603, String(error?.message ?? error)),
+      )
+    } catch (error) {
+      fail(id, error?.code ?? -32603, String(error?.message ?? error))
+    }
+  }
+
+  return { onLine, live }
+}
+
+/** 接到 stdio 上跑：一行一条，收一行处理一行 */
+export function serveAcp({ input, output, ...deps }) {
+  const server = createAcpServer({ ...deps, write: message => output.write(`${JSON.stringify(message)}\n`) })
+  let buffered = ''
+  input.setEncoding('utf8')
+  input.on('data', (chunk) => {
+    buffered += chunk
+    let at
+    while ((at = buffered.indexOf('\n')) >= 0) {
+      const line = buffered.slice(0, at).trim()
+      buffered = buffered.slice(at + 1)
+      if (line) server.onLine(line)
+    }
+  })
+  return server
+}

@@ -1,0 +1,486 @@
+# Agent GUI 接入 ds-bot —— 方案 v1
+
+> 目标：在 ds-bot 里让一个 Bot 的"大脑"换成 WorkBuddy（Agent GUI）——每个 Bot 有自己的会话、身份、提示词，回复由 GUI 产出，产物落文件系统。
+>
+> 本机现状：`ds-bot@0.4.7`（profile 已装，`~/.dsh/profiles/desktop/node_modules/ds-bot`），`agent-gui-team`（本插件）已能驱动 WorkBuddy。
+
+---
+
+## 0. 先说结论
+
+| 方案 | 做法 | 改 ds-bot 源码 | 升级 0.4.8 后 | 推荐 |
+|---|---|---|---|---|
+| **A 旁挂 adapter** | 新写一个 DSH 插件，注册 `LlmAdapter` 到 llm 服务，路由名 `agent-gui` | 不改 | 不受影响 | ✅ 主推 |
+| **B 改 ds-bot** | 在 `ds-bot/src/host/local-agents/` 里加一个 engine + adapter，混进"本地智能体"列表 | 改 5 处 | **被覆盖**，要重打补丁 | 只在必须"出现在本地智能体页"时用 |
+| **C 工具层** | 不动 adapter，只在 Bot 里加 `gui_run` 工具，Bot 仍是模型，靠工具叫 GUI 干活 | 不改 | 不受影响 | 已实现（就是现在的插件） |
+
+**A 之所以成立**：ds-bot 的本地智能体不是特例，它就是把 CLI 包装成一个 **LLM 适配器**挂进 DSH 的 `llm` 服务：
+
+```js
+// ds-bot/src/host/local-agents/index.js:429-446（原文）
+const llm = () => serviceOf(ctx, 'llm')
+registration = llm().registerAdapter(routes, adapter)
+```
+
+`routes` 是普通字符串（`claude-code` / `codex-cli` / `custom:xxx`），Bot 的 `model` 字段存 `route/model` 形式的 ref。**只要 llm 服务里多一个 provider，ds-bot 的模型选择器就能选到它**，Bot 的整套东西（长会话、身份、提示词、群聊、记忆）原样复用。
+
+B 的唯一额外收益是出现在"设置 → 模型 → 本地智能体"那张带图标、带版本号、带登录状态的列表里。为这点收益去改 node_modules，不划算。
+
+---
+
+## 1. 适配器契约（从 ds-bot 里读出来的，不是猜的）
+
+`src/host/local-agents/adapter.js` 是一个完整实现，它只对 llm 服务暴露三类东西：
+
+```js
+class Adapter {
+  async listModels(route)      // → [{ provider, id, name, inputModalities }]
+  async resolveModel(route, model)  // → 模型元信息（上下文窗口等）
+  async *stream(options)       // 异步生成器，吐 chunk
+}
+```
+
+`stream` 的 chunk 协议（同一文件里 1909-1987 行可见）：
+
+```js
+yield { type: 'block-start', index: 0, blockType: 'text' }
+yield { type: 'text-delta', index: 0, text: '增量文本' }
+yield { type: 'block-end', index: 0, block: { type: 'text', text: '整段' } }
+yield { type: 'finish', reason: { kind: 'stop' } }
+// 失败：{ type: 'finish', reason: { kind: 'aborted', failure: { code, message } } }
+```
+
+`options` 里我们要用的字段：`sessionId`、`messages`（含 role/content）、`purpose`（`session-title` / `compaction` / `handoff` / `steward` / `auto-review` / 普通对话）、`signal`。
+
+注意 ds-bot 自己的 adapter 对 `purpose` 有明确分工：
+- `session-title` → 用第一条 user 消息本地截标题，不打 GUI
+- `compaction` / `handoff` → 本地生成摘要，不打 GUI
+- `steward` / `aside` / `auto-review` → 直接 `throw LlmError`，明确说"实时会话不能被这些请求插队"
+
+**我们的 adapter 必须照抄这套 purpose 策略**，否则后台的标题生成、压缩摘要都会跑到 GUI 里，把真人对话冲掉。
+
+---
+
+## 2. 方案 A：旁挂 adapter（推荐）
+
+### 2.1 包结构
+
+并入现有 `agent-gui-team`（复用驱动、配置、测试），新增一个导出：
+
+```
+agent-gui-team/
+  package.json          # 加 "agent-gui-llm" 子导出 + 一行 bundle patch
+  cordis.patch.yml      # 新增一行：id: agent-gui-llm, name: agent-gui-team/llm
+  llm.js                # ← 新增：adapter + 注册（约 150 行）
+  src/drivers/workbuddy.js   # 复用：connectPage / sendPrompt / extractReply
+  src/core/persona.js        # 复用：bots 名单、身份与提示词拼装
+```
+
+为什么不新开一个包：adapter 需要"身份 / 提示词 / 绑哪只手"这套东西，我们已经有了；新开包等于把配置模型复制一遍。
+
+### 2.2 注册（`llm.js` 骨架）
+
+```js
+export const name = 'agent-gui-llm'
+export const inject = ['llm']
+
+const ROUTE = 'agent-gui'
+const MODEL = 'workbuddy'
+
+export function apply(ctx, config) {
+  const adapter = {
+    async listModels(route) {
+      if (route !== ROUTE) return []
+      return [{ provider: ROUTE, id: MODEL, name: 'WorkBuddy（Agent GUI）', inputModalities: ['text'] }]
+    },
+    async resolveModel(route, model) {
+      // GUI 不报窗口，给一个保守值；否则 context 视图会乱
+      return { id: model, provider: route, contextWindow: 32_000, inputModalities: ['text'] }
+    },
+    async *stream(options) {
+      // 1) 非对话用途一律本地兜底，绝不打扰 GUI
+      if (options.purpose === 'session-title') return yield* title(options)
+      if (options.purpose === 'compaction' || options.purpose === 'handoff') return yield* digest(options)
+      if (options.purpose === 'steward' || options.purpose === 'aside' || options.purpose === 'auto-review')
+        throw new LlmError('agent-gui 只服务实时对话', 'INVALID_REQUEST')
+
+      // 2) 拼提示词：Bot 人设（bots 名单里的 prompt）+ 本轮 user 文本
+      const prompt = buildGuiPrompt(options)   // 复用 buildExecPromptText 的结构
+
+      // 3) 串行过通道（单 GUI 实例，全局一把锁）
+      yield* runOnGui({ prompt, signal: options.signal, dir: workspaceOf(options) })
+    },
+  }
+  ctx.effect(() => ctx.llm.registerAdapter([ROUTE], adapter))
+}
+```
+
+### 2.3 `runOnGui` 怎么把 GUI 变成一条"流"
+
+我们现在的驱动是"发一条、等落盘、拿整段回复"，而 adapter 要求流式。做法是先跑通再优化：
+
+**P0（非流式，先能用）**
+1. `sendPrompt(prompt)`
+2. `waitFinish()` 等到 `<<DONE>>` 或空闲
+3. `extractReply()` 拿整段文本
+4. 一次性吐 `block-start` → 一个 `text-delta`（整段）→ `block-end` → `finish`
+
+用户感知：回车后转圈 N 秒，然后整段蹦出来。能接受。
+
+**P1（真流式）**
+把 `waitFinish` 里的轮询改成"每 200ms 抓一次最新 assistant 节点文本，和上次比多出来的部分当 delta 吐出去"。我们的 `fingerprint` 已经在轮询 DOM 了，加一个 `textOfLastReply` 即可。注意 Slate/虚拟列表会卸载老节点——只盯"最后一个 assistant 节点"的文本长度增长，不要全量重读。
+
+### 2.4 会话与上下文映射
+
+ds-bot 的每个 Bot 有自己的长会话；GUI 只有一个聊天窗口。映射策略：
+
+| 维度 | 做法 |
+|---|---|
+| Bot ↔ GUI 会话 | **不做一对一**。所有 Bot 共用一个 GUI 聊天，靠提示词头的「你是『X』」区分角色 |
+| 上下文 | 每次只发"当前这一轮"，不重放历史（GUI 自己的聊天记录是它唯一记忆） |
+| 窗口 | 声明 `contextWindow: 32000` 的保守值，让 DSH 的压缩逻辑正常工作（压缩请求由我们本地摘要处理，不打扰 GUI） |
+| 产物 | 让 GUI 写进 Bot 的工作目录（`bot.cwd`），回复里只回一句"已写到 X"，产物走文件系统——和我们现有设计一致 |
+
+**这条必须提前认**：Bot 在 ds-bot 里显示的"历史消息"是 DSH 的会话日志，GUI 看不到；GUI 的上下文是它自己那个聊天窗口，多个 Bot 会互相污染。缓解：给每个 Bot 开工前发一段「接下来只讨论 X 项目，忽略之前的话题」。
+
+### 2.5 能力降级（重要）
+
+adapter 模式下 **Bot 没有工具调用能力**：GUI 不会发 `tool_use`，我们也不伪造。影响：
+
+- 文件读写：靠 GUI 自己写文件（它有文件能力），不靠 DSH 的 `write`
+- 联网/搜索：GUI 自己的能力，DSH 的 `web_search` 用不了
+- 子任务、任务板、定时任务：**全部失效**
+- 群聊里 `delegate_work`、`@` 派活：GUI 不认识，等于只能单打
+
+结论：**这个模式适合"单 Bot 单线程干活"，不适合放进群聊当成员**。要在 ds-bot 里保留团队玩法，走方案 C（工具层）。
+
+### 2.6 风险与对策
+
+| 风险 | 表现 | 对策 |
+|---|---|---|
+| 并发 | 两个 Bot 同时说话 → 指令串台 | adapter 内全局互斥锁 + 队列；第二个请求返回"排队中"占位文本，或直接 `LlmError('GUI_BUSY')` 让 UI 显示可重试 |
+| 审批弹窗 | GUI 弹"允许访问文件夹" | 检测 `[role=dialog]` 含授权关键词 → 抛 `LlmError('APPROVAL_STUCK')`，UI 显示"去 WorkBuddy 点一下允许" |
+| 超时 | GUI 卡住 | 默认 10 分钟，超时 `LlmError('GUI_TIMEOUT')`；`AbortSignal` 触发时发停止按钮点击 |
+| GUI 没开 | CDP 连不上 | `listModels` 仍返回模型（否则组合启动就报错），`stream` 时才报 `GUI_OFFLINE` |
+| 图片/附件 | Bot 收到图片 | `inputModalities: ['text']` 声明只收文本，UI 会禁用图片输入 |
+
+---
+
+## 3. 方案 B：改 ds-bot 源码（若坚持要出现在"本地智能体"页）
+
+### 3.1 改动清单（5 处）
+
+| 文件 | 改什么 |
+|---|---|
+| `src/host/local-agents/engines.js` | `ENGINES` 加一项：`'agent-gui': { name: 'Agent GUI (WorkBuddy)', kind: 'gui', command: 'workbuddy' }`；`engineOf()` 已按表返回，无需改 |
+| `src/host/local-agents/discover.js` | 探测逻辑按 `kind` 分支；`gui` 类改成"探测 CDP 9222 是否在线"而不是找可执行文件 |
+| `src/host/local-agents/index.js` | `spawnEngine()` 加 `kind === 'gui'` 分支，返回我们的 GUI engine；`servedRoutes()` 把固定路由 `agent-gui` 并进去 |
+| `src/host/local-agents/gui.js`（新增） | 实现 `Engine` 契约：`start() / send() / on(event) / kill()`，内部用 CDP 驱动 WorkBuddy，把 GUI 输出折成 `text` 事件 |
+| `src/client/...`（设置页） | 本地智能体卡片：`gui` 类型不显示"版本/登录"两栏，改显示"调试端口 9222 在线/离线" |
+
+### 3.2 为什么这条更贵
+
+`Engine` 契约是给"真正会吐 JSON-RPC 的子进程"设计的：`acp.js` 130KB、`claude.js` 33KB、`codex.js` 25KB，都在处理握手、会话恢复、权限请求、工具回执。我们的 GUI 一个都不支持，等于要实现一个"伪 Engine"，把它的生命周期事件全糊成 no-op，代码量和 adapter 差不多，但**依赖了大量 ds-bot 私有结构**（`liveFor`、`queue`、`replay`、`handoff`），版本一升就断。
+
+### 3.3 补丁怎么活过升级
+
+如果真走 B，别手改 node_modules。做法：
+
+```
+C:\Enter\dsh-plugins\dsbot-gui-patch\
+  apply.mjs      # 复制 ds-bot → 打补丁 → 覆盖 node_modules/ds-bot
+  gui.js         # 新增文件
+  engines.patch  # 对 engines.js 的定位替换
+```
+
+`ds-bot` 升级后（`dsh plugin --profile desktop add ds-bot@latest`）重新跑 `node apply.mjs`。补丁里每处替换都带"锚点文本 + 找不到就报错退出"，不要用行号。
+
+---
+
+## 4. 建议的落地顺序
+
+| 阶段 | 内容 | 验收 | 估时 |
+|---|---|---|---|
+| P0 | 方案 A：`llm.js` 注册路由，`stream` 非流式整段返回，全局串行，purpose 兜底 | ds-bot 模型选择器里出现「WorkBuddy（Agent GUI）」；给一个 Bot 选它；发"写个 md 到 D:\work\a" → 回复出现、文件落盘 | 4-6h |
+| P1 | DOM 增量 → 真流式；abort 接停止按钮；`APPROVAL_STUCK` / `GUI_OFFLINE` 错误码 | 逐字输出；中途停止能停下 | 3-4h |
+| P2 | 人设接线：Bot 名称/instructions 注入提示词头；`bots` 名单复用 | 两个 Bot 身份不串（同窗口靠前缀） | 2-3h |
+| P3 | 多 GUI 实例支持（第二只 WorkBuddy / 另一个 GUI），按 Bot 绑定 | 两个 Bot 真并行 | 4h+ |
+| （可选）B | 补丁脚本，让它出现在"本地智能体"页 | 页面上有卡片、状态灯 | 4h + 长期维护 |
+
+---
+
+## 5. 需要你拍的两个决定
+
+1. **走 A 还是 B**：A 不改 ds-bot、升级无痛、要多点一次"添加模型"；B 出现在本地智能体页但每次升级要重打补丁。我建议 A。
+2. **GUI 上下文要不要隔离**：一个 WorkBuddy 窗口被多个 Bot 共用，历史会混。两个选项——
+   - 保持共用（简单，靠提示词前缀压住串味）
+   - 每次新建会话（干净，但会丢 GUI 侧的连续上下文，且要驱动"新建对话"按钮）
+
+---
+
+## 附：事实清单（写方案时核对过的）
+
+- `ds-bot@0.4.7`，`main: plugin.js`，bundle patch 插三行：`bot` / `web-search-auto` / `web-fetch-auto`，并 `disabled: true` 关掉 `ui-settings-general`（它自己接管设置 shell）
+- 本地智能体注册点：`src/host/local-agents/index.js:429-446`，`llm().registerAdapter(routes, adapter)` + `registration.replace(routes)`
+- 路由即 provider id，Bot 的 `model` 存 `route/model`
+- adapter 三方法：`listModels` / `resolveModel` / `stream`
+- `stream` 的 chunk：`block-start` / `text-delta` / `block-end` / `finish{reason}`；失败是 `finish{reason:{kind:'aborted',failure}}`
+- ds-bot 对非对话 `purpose` 的处理：`session-title` 本地截标题，`compaction`/`handoff` 本地摘要，`steward`/`aside`/`auto-review` 直接抛错
+- ds-bot 自带 `playwright-core` / `ws`，我们的 CDP 实现不需要它们
+
+---
+
+## 7. P0 已落地（2026-12-06）
+
+按「1. A　2. GUI 上下文各自管理各自的」做完，并且是**真机验证过**的，不只是写完代码。
+
+### 7.1 交付了什么
+
+| 文件 | 作用 |
+| --- | --- |
+| `agent-gui-team/llm.js` | 新入口 `agent-gui-team/llm`，`inject: ['llm']`，注册路由 `agent-gui` |
+| `agent-gui-team/src/llm/adapter.js` | 适配器本体：`providerInfo` / `providerRetryPolicy` / `listModels` / `resolveModel` / `stream` |
+| `agent-gui-team/src/llm/gui-sessions.js` | `sessionId → GUI 会话标题` 映射（`$DSH_HOME/agent-team/gui-sessions.json`）+ 提示词拼装 |
+| `agent-gui-team/src/drivers/workbuddy-chat.js` | 会话级驱动：列卡片、切卡、新建、投递、等答完、抽正文 |
+| `agent-gui-team/cordis.patch.yml` | 新增第二行 `agent-gui-llm`（port / maxTaskMinutes / workspace） |
+| `agent-gui-team/package.json` | 新增 `exports['./llm']`，`llm.js` 进 files |
+
+### 7.2 关键实现决定（都是被真机逼出来的）
+
+- **注册必须实现 `providerInfo` / `providerRetryPolicy`**：`llm.registerAdapter()` 注册期就会读这两个，纯对象少一个就抛 `INVALID_ADAPTER`。我原本以为只要 `stream` 就够，读 `dsh-llm/src/index.ts:452-474` 才发现。
+- **`resolveModel` 的字段是 `context: { contextWindow }`**，不是平铺的 `contextWindow`；`defaultMaxTokens` 可选。给了保守的 32k，让压缩策略有据可依。
+- **重试策略返回 `{ mode:'normal', maxRetries:0 }`**：GUI 不是 HTTP，重试等于让同一个人把话再说一遍，必须关掉。
+- **「新建任务」有两个入口**：左侧会话栏顶部的 tab（`conversation-list-tab-button`，真正开新会话）和侧栏几个同名小图标（`workspace-new-task-button`，点了没反应）。必须优先取 tab，否则永远建不出新会话。
+- **点完 tab 后 `.cr-document` 整个消失**（chars = -1），卡片数不增加。所以"新建成功"的判据是**文档没了/页面变了**，不是卡片变多。
+- **会话标题会变**：先是你那句话，几秒后变成模型生成的短标题（"只回一句话：…" → "记住暗号青柠并确认收到"）。所以查找要 精确 → 前缀 → 双向包含 三级退化，且每轮结束后回写最新标题。
+- **正文要靠"切收尾语"才能干净**：读屏拿到的原文混着用户回显、`02:07`、`WorkBuddy`、`已完成 7s`、`共消耗 0 0.61 Hy4 flash`。最稳的切点是投递正文我们自己加的最后一行（"只说结论和下一步，不要复述我的要求。"）——切到它之后就是回答，再逐行丢 UI 痕迹。
+- **切完会话输入框会漂**：几何取早了会点到空处，`sendEnabled` 永远为 false。改成"取几何 → 点 → 插入 → 4 秒内等按钮可点，失败重来"，最多 3 次，顺带清残留草稿。
+
+### 7.3 真机结果
+
+```
+① Bot A：记住暗号"青柠"        → 收到青柠
+② Bot B：只回一句"我是B"        → 我是B
+③ 回到 A：暗号是什么             → 青柠
+④ 回到 B：你知道暗号吗           → 不知道
+```
+
+两条 Bot 各自一张卡，映射落盘：
+
+```json
+{ "botA": { "label": "记住暗号青柠并确认收到" },
+  "botB": { "label": "测试只回复“我是B”" } }
+```
+
+**上下文确实各管各的**：A 记得自己的暗号，B 完全不知道。
+
+### 7.4 测试
+
+| 测试 | 覆盖 | 结果 |
+| --- | --- | --- |
+| `test/llm-adapter-test.mjs` | 模型目录、chunk 顺序、两会话隔离、掉卡自愈、用途分流、错误折叠、并发串行、提示词拼装、正文清洗、卡片模糊匹配 | 通过 |
+| `test/llm-entry-test.mjs` | 导出、注入、注册期元数据校验、卸载释放、patch 两行配置 | 通过 |
+| `test/live-two-bots.mjs` | 真机两会话隔离（上面那段） | 通过 |
+| 原有五套（run / entry-check / config-schema / bots / gui-tools-smoke） | 未回归 | 通过 |
+
+### 7.5 还剩什么
+
+1. **重启 DSH 才生效**（新加了一行 patch）。重启会中断当前会话，得你来点。
+2. 重启后在 ds-bot 里给 Bot 选模型，确认「WorkBuddy（Agent GUI）」出现在列表里 —— 这是唯一还没在真实 DSH 里目视确认的一步。
+3. `GUI_BUSY` 目前用"排队"实现，没做排队上限与进度提示；多 Bot 高频并发时体验一般。
+4. 长会话、虚拟列表滚动导致老节点卸载时，正文可能只拿到后半段（已知限制，先这样）。
+---
+
+## 8. 进「本地 Agent」列表：补一层 ACP（2026-12-06）
+
+### 8.1 为什么上一版不够
+
+上一版的 `agent-gui` 路由只出现在 **模型选择器** 里。ds-bot 的「创建 Bot › 运行方式 › 本地 Agent」
+是另一套东西：它枚举的是自己的引擎目录（Claude Code / Codex / Gemini …），
+用户能加的只有 **自定义 ACP 兼容 CLI**（`local-agent-add` → `local-acp:<id>`，`kind` 写死 `'acp'`）。
+模型路由再漂亮，也不会出现在那个列表里。
+
+所以要让 WorkBuddy 和 Claude Code 并列，只有一条路：**自己说 ACP**。
+
+### 8.2 做法
+
+```
+bin/workbuddy-gui.cmd          ds-bot 要的"命令"（纯 ASCII，避免 cmd.exe 在中文代码页读坏注释）
+ └ bin/workbuddy-acp.mjs       入口：确认窗口在 → 接 stdio
+    └ src/acp/server.js        ACP 服务端
+       └ WorkBuddy 窗口里的对话
+```
+
+协议按 ds-bot 的 `src/host/local-agents/acp.js`（客户端）逐条对齐：
+
+| 它发 | 我们回 |
+| --- | --- |
+| `initialize` | `protocolVersion: 1` + `agentCapabilities`（不吃图、不接 MCP、支持 `session/close`）+ `agentInfo { name: 'WorkBuddy GUI' }` |
+| `session/new` | `{ sessionId, modes: [], models: [] }` |
+| `session/load` | 认识的会话给回 `{ modes: [], models: [] }`；不认识回 `-32002` |
+| `session/prompt` | 先流 `session/update(agent_message_chunk)`，再回 `{ stopReason: 'end_turn', usage: { calls: 1 } }` |
+| `session/cancel`（通知） | 中断当前这轮，回 `stopReason: 'cancelled'` |
+| `session/set_model` / `set_mode` / `set_config_option` | 空操作（我们不上报 models/modes，免得它反复退避） |
+
+**上下文仍然各管各的**：一个 ACP 会话 = 一张 WorkBuddy 会话卡，映射落
+`$DSH_HOME/agent-team/gui-sessions.json`（键是 ACP sessionId）。`session/load` 恢复的也是这张卡。
+
+**身份和提示词从哪来**：ACP 没有独立 system 通道，ds-bot 会把团队指令、Bot 的身份和本轮消息
+拼进第一次 prompt 里（它自己的 `LOCAL_BRIDGE_RULES` 注释写得很清楚）。所以这层**原样转发**，
+不再套我们自己的抬头，免得把它的格式搅乱。
+
+### 8.3 真机
+
+```
+握手： {"name":"WorkBuddy GUI","version":"0.1.0"}
+会话： gui-5a9c30a6-…
+回复： "ACP 通道已通。"
+结束： end_turn  用时 11s
+```
+
+另外单独验过：**干净环境**（PATH 里没有 node）下用 `cmd /d /s /c "…workbuddy-gui.cmd"` 也能起来
+—— .cmd 里写死了 `C:\Program Files\nodejs\node.exe`，因为 ds-bot 起 CLI 用的是清过的环境变量。
+
+### 8.4 登记
+
+- 手动：设置 › 本地 Agent › 自定义 Agent › 添加 Agent，名称 `WorkBuddy GUI`，命令给 .cmd 的绝对路径。
+- 脚本：`node bin/install-dsbot-agent.mjs`（要求 DSH 已退出，写 `~/.dsh/bot/state.json` 的
+  `localAgents.custom[]`，改前备份）。加 `--rename-group` 会把这一组标题从「自定义 Agent」
+  改成「已接入 Agent GUI」——这是直接改 `ds-bot/client.js` 的一个文案，升级会被覆盖，需要重跑。
+
+### 8.5 这一层的代价（说清楚）
+
+- 会话是"每个 ACP 会话一张卡"，ACP sessionId 丢了（ds-bot 清状态）就只剩一张孤儿卡。
+- 不支持图片输入、不支持 MCP 工具桥（GUI 用自己的手），所以在 ds-bot 里给它挂 MCP 没用。
+- ds-bot 起 CLI 有探测流程（版本/登录），我们没有 `--version` 这类开关，探不过就当"未登录"，
+  不影响使用，但 UI 上那颗灯不会绿。
+
+---
+
+## 9. 界面：本地 Agent 列表里单独分出「Agent GUI」组（2026-12-06）
+
+### 9.1 为什么要改 ds-bot 的 bundle
+
+「创建 Bot › 运行方式 › 本地 Agent」这张卡片没有插件槽位，DSH 的 `conversation.composer.dock`
+一类的注入点插不进去。唯一能改的就是 ds-bot 的打包产物 `client.js` 里的渲染函数。
+
+### 9.2 改了什么（三处，锚点定位）
+
+| 位置 | 改动 |
+| --- | --- |
+| `function CliList({ agents, known, … })` | 改名 `CliList_Vanilla`，实现一字不改 |
+| 紧接其后 | 插入 `CliList_Groups`：按名字/路由把 GUI 项挑出来，先画标题再画列表 |
+| 两处 `createElement(CliList, …)` | 换成 `CliList_Groups`（创建 Bot 卡片 + 设置里的引擎切换） |
+
+判定"是不是 GUI"：名称匹配 `workbuddy|agent gui`，**或**路由里带 `agent-workbuddy`
+（用户在 ds-bot 里改过名字也不会掉组）。
+
+### 9.3 效果
+
+```
+运行方式 › 本地 Agent
+  本地 Agent        Claude Code / Codex CLI / …
+  Agent GUI         WorkBuddy GUI
+```
+
+- 没有 GUI 项 → 直接走原逻辑，界面零变化；
+- 只有 GUI 项 → 不会出现"没有找到 Agent CLI"的空态；
+- 选中态、点击回调、扫描中的 loading 全部原样透传。
+
+### 9.4 风险与退路
+
+- 这是**文本级补丁**，锚点对不上（`CliList` 签名出现次数 ≠ 1）脚本会直接拒绝，不会写坏文件。
+- 改前备份 `client.js.bak-guiui-<时间戳>`，`--revert` 一键还原。
+- ds-bot 升级会覆盖 `client.js`，升级后重跑 `node bin/patch-dsbot-ui.mjs`。
+- 该补丁同时作用于设置里的引擎切换列表（同一组件），行为一致，不是副作用漏网。
+
+### 9.5 测试
+
+`test/ui-group-test.mjs`：从**已打补丁的真实 client.js** 里抠出 `CliList_Groups`，
+用假 `createElement` 跑五种情形（两组/无 GUI/只有 GUI/选中回调透传/改名后按路由兜底），全通过。
+
+---
+
+## 10. 修正：重启后第一条消息的回复内容是错的（2026-12-06）
+
+### 10.1 现象
+
+DSH 重启后，用户在 Bot 里发的第一句，聊天框显示的回答不是这句话的答案
+（有时是上一段对话的残渣，有时干脆是"已完成 11s"这种状态行）；而 GUI 那边其实**已经做完了**。
+
+### 10.2 根因：靠"文本差"取回答
+
+`ask()` 原来的取法是「发送前 `.cr-document` 文本 → 发送后文本，取公共前缀之后的增量」。
+WorkBuddy 是虚拟列表，新会话页面里**仍挂着上一段对话的节点**（实测：发送前 chars=221、
+已含 2 个「已完成」）。差值从很靠前的位置就分叉，截出来的既不是这一轮的问句回显，
+也不是这一轮的回答。
+
+同时完成判据是"文本连续两拍不变"，而运行中界面会长时间停在"等待模型响应"（实测 4–10 秒一字不动），
+于是**提前收尾**，拿到的文本更没谱。
+
+### 10.3 改法：按结构定位，不按差值
+
+一条回复在界面上的骨架是固定的：
+
+```
+<用户消息回显>
+02:35
+WorkBuddy
+已完成 11s
+<助手的回答>
+共消耗
+0
+0.62
+Hy4 flash
+02:35
+```
+
+所以 `extractReply(docText)` 直接取 **最后一个「已完成」之后、"共消耗"之前**，
+再逐行剔掉 UI 痕迹（时间戳、`WorkBuddy`、纯数字、模型名、`思考中`/`等待模型响应`/`准备中`/
+`已处理 Ns`/`已消耗`/`写入 xxx`/`不再显示`）。
+
+- 结构在、这段为空 → 老实返回空（那是真没说话），**不回退**去把回显当回答；
+- 结构没出现（还在跑、或界面改版）→ 才退回原来的回显切法 `cleanReply`。
+- 空白行不再当垃圾，回答里的分段得以保留。
+
+完成判据也一起改：
+
+1. 主判据：`「已完成」出现次数 > 投递前的基线`，且此刻 `running === false`；
+2. 兜底：文字确实动过 + 连续静止若干拍（界面改版没有「已完成」标记时不至于卡死）；
+3. 取消/超时/授权弹窗照旧报错，不静默成功。
+
+顺带修掉一个连带 bug：**新会话的会话名记错**。新会话的卡片是发出去之后才出现的，
+界面此时还高亮着上一个会话，`selected` 会指到别人的卡上；一旦记错，
+这个 Bot 下一轮就跑到别人的会话里说话（实测两个 Bot 的暗号串了）。
+现在"新建会话"的那一轮不吃 `selected`，改用「发送前没有、现在还多出来」的卡片当会话名。
+
+会话查找也收紧了：模糊命中多张卡（实测出现过「记住暗号 青柠 并回复确认」与
+「记住暗号青柠并确认收到」两张近似标题）时，按前缀重合长度挑最像的；仍然并列就返回 -1，
+宁可为这个 Bot 新开一张卡，也不把话说到别人的上下文里。
+
+### 10.4 验证
+
+| 测试 | 覆盖 |
+| --- | --- |
+| `test/reply-extract-test.mjs` | 真机骨架、上一轮残留、中间步骤（`写入 xx`/`思考中`）、多行回答、未完成、空回答、计数、旧接口 |
+| `test/match-card-test.mjs` | 精确、改名、包含、近似标题去重、无关、空值、同名 |
+| `test/live-acp-long.mjs` | 真机：带整段团队指令 + 身份的长提示词，回到 Bot 的正文只有那句回答；同会话第二轮取的是最后一轮 |
+| `test/live-two-bots.mjs` | 真机：A 记青柠、B 不知道，两张卡各自的标题写进映射 |
+
+### 10.5 追加修正：回答就是一个数字时被吃成空（2026-12-06，用户实测）
+
+现象：问"直接回复我一个1"，GUI 确实回了 `1`，但 Bot 里显示
+「（GUI 没有返回文字，可能只改了文件，去产物目录看）」。
+
+原因：剥 UI 痕迹时有一条"纯数字行 = 消耗数字"的规则，把回答本身也当成耗材数字删了，
+于是正文被吃成空，`ask()` 走了空回答兜底文案。
+
+改法：
+
+- 纯数字不再无条件剔除；回答区就在 `已完成` 之后、`共消耗` 之前，中间的数字都是人说的话。
+- 只有**没有**统计块时，才在末尾剥"连续 ≥2 行的数字串"（0 / 0.62 这种），
+  单行数字（"1""7"）一律保留。
+- 顺带保留回答里的空行分段。
+
+验证：`test/reply-extract-test.mjs` 新增 4 个短答案用例；真机 `test/live-acp-short.mjs`：
+`"1"` / `"收到"` / `"2"` 三问全中。

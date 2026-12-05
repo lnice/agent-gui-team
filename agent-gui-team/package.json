@@ -1,0 +1,58 @@
+{
+  "name": "agent-gui-team",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Agent GUI 团队插件：通道租约 + 三个工具，把 WorkBuddy 变成 Agent 的一只手",
+  "type": "module",
+  "main": "plugin.js",
+  "exports": {
+    ".": "./plugin.js",
+    "./llm": "./llm.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "plugin.js",
+    "llm.js",
+    "client.js",
+    "cordis.patch.yml",
+    "bin",
+    "src"
+  ],
+  "keywords": [
+    "dsh-plugin",
+    "dsh-bundle",
+    "agent-team",
+    "workbuddy"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node test/run.mjs",
+    "smoke": "node test/gui-tools-smoke.mjs",
+    "prompt": "node test/prompt-test.mjs",
+    "probe": "node test/probe-workbuddy.mjs",
+    "live": "node test/live-b.mjs"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "devDependencies": {
+    "yaml": "^2.9.1"
+  }
+}

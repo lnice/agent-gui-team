@@ -1,0 +1,327 @@
+# agent-gui-team
+
+DSH 插件（bundle 形态）。给 Agent 团队装上 **GUI 的手**：让 WorkBuddy 这类桌面 Agent 在指定目录里真干活、真落文件。
+
+**Route B**：任务板、成员、依赖、看板全部交给 DSH 原生 `agent-team`；本插件只提供「通道 + 驱动 + 三个工具」。
+
+## 三个工具
+
+| 工具 | 作用 |
+|---|---|
+| `gui_channels` | 有几条 GUI 通道、谁在忙、能产出哪些格式 |
+| `gui_run` | 让 GUI 在指定目录干活 → 等完成 → 校验产物 → 回文件清单 |
+| `gui_review` | 让 GUI 审一个目录 → 回 `pass` / `fixHint`，同时落一份 md |
+
+设计上只有一条规矩：**产物走文件系统，不走对话**。`gui_run` 收绝对路径，GUI 直接写进去，调用方读同一目录——不经手任何"聊天里贴结果"的环节。
+
+## 给这只手设定身份
+
+有界面了：**设置 › Agent GUI 团队**。四个输入框，保存即写进 profile 配置，字段是 volatile，**不用重启插件，下一单就用新的人设**。
+
+| 字段 | 投递位置 | 用于 |
+|---|---|---|
+| `identity` | 正文第一行「你是「X」」 | `gui_run` |
+| `prompt` | 「【常驻要求】」段 | `gui_run` |
+| `reviewIdentity` | 正文第一行 | `gui_review` |
+| `reviewPrompt` | 「【常驻要求】」段 | `gui_review` |
+
+执行和审查两套分开写：混成一套的后果是「不要质疑需求」这类执行偏好会让审查员闭眼放行。
+
+不改界面也能改 `cordis.patch.yml` 顶层的同名四个字段（配置是唯一源头，界面写的也是它）：
+
+```yaml
+config:
+  identity: 文档执行员
+  prompt: |
+    你负责把需求落成可交付的文档，不是陪聊。
+    - 先确认目标目录存在，再动手写
+    - 不编数据，缺信息写"待补"并点名
+    - 不回显指令，不长篇解释过程
+```
+
+拼出来的投递正文（`buildExecPromptText`）：
+
+```
+【任务 G-1】你是「文档执行员」，只做下面这一件事。
+
+【常驻要求】
+你负责把需求落成可交付的文档，不是陪聊。
+- ...
+
+产物要求：md 格式，全部写进这个目录（绝对路径）：
+D:\work\demo
+
+【具体工作】
+<brief>
+
+完成后，最后单独一行输出 <<DONE>>。
+```
+
+**为什么不是系统提示词**：GUI 只吃对话，没有 system 通道，所以常驻要求只能随每条消息一路带上。效果是每轮都在最前面；代价是每条消息长一点（几百字无影响）。`gui_run` 的 `identity` 参数可以按次覆盖角色名，`prompt` 始终用配置里的。
+
+优先级：`gui_run.identity` 参数 > 顶层 `identity` > 通道 `identity` > 通道 `label`。空字符串一律当"没设"，往下兜底。
+
+界面实现见 `client.js`（`settings.section` 槽位 + `ctx.configForms`）；设置页只在 Host 暴露该名字空间时出现。
+
+## Bot 名单（聊天里直接管，设置里没有入口）
+
+管理全部收在**聊天输入框上方那一条**，对齐 ds-bot「打开就是聊天、Bot 在聊天里配」的习惯：
+
+- 收起时：`Bot [下拉] [管理]`。下拉选中即生效——之后派活不点名就用它。
+- 展开时：直接改当前 Bot 的名字 / id / 绑定的手 / 身份 / 提示词 / 审查人设 / 格式；能新增、能删除；选「默认人设」时改的是全局那套。
+
+设置侧边栏里**不再有**「Agent GUI 团队」这一项（`settings.section` 已摘掉）。
+
+配置长这样：
+
+```yaml
+bots:
+  - id: ppt                # 派活时用它
+    name: PPT 专家          # 也认名字
+    identity: PPT 排版执行员
+    prompt: |
+      你只做版式，不改文案内容。
+      - 每页不超过 6 行字，字号不小于 18pt
+    reviewIdentity: 版式验收员
+    reviewPrompt: 只挑版式问题：溢出、错位、字号过小。
+    formats: [pptx, pdf]
+    channelId: ch-01       # 绑哪只手，留空 = 任意空闲通道
+activeBot: ''              # 聊天里选中的 Bot；留空 = 默认人设
+```
+
+派活：
+
+> 用 `gui_run`，`bot: ppt`，在 `D:\work\提案` 出一份 8 页的产品介绍。
+
+规则：
+
+- `bot` 参数写 id 或名字都认；不写就用 `activeBot`（聊天里选中的那个）；都为空走默认人设
+- 点名不存在的 Bot 直接报 `NO_BOT` 并列出可选项——`activeBot` 指向已删除的 Bot 也一样报错，不会偷偷降级
+- 人设优先级：调用参数里的 `identity` > Bot 的 > 全局默认 > 通道的 > 通道名
+- 通道优先级：调用参数 `channelId` > Bot 的 `channelId` > 任意空闲通道
+- 审查各取 `reviewIdentity` / `reviewPrompt`，没配就回落到默认审查人设
+
+**和 ds-bot 的差别（不糊弄）**：ds-bot 是 DSH 的完整复刻发行版，能改侧边栏、能建独立会话，所以 bot 是左侧一条条长对话、还能组队群聊。本插件是第三方插件，DSH 只给 `conversation.composer.dock`、`settings.section`、右侧面板这几个槽位，**既不能改侧边栏，也不能给每个 Bot 建独立会话**。所以这里能对齐的是「加 Bot、在聊天里配它、派活时点它」这层；做不到的是「每个 bot 一条持续对话、左侧列表」。要实现后者只能装 ds-bot 本体，或用 DSH 原生「使用智能体团队」把每个 Bot 映射成一个 subagent。
+
+## 已实测（2026-12-06，WorkBuddy 5.12.3）
+
+```
+[gui_run]    15s  产物 why-filesystem-artifacts.md
+[gui_review] 18s  通过，结论落 .review/R-20261206-012028.review.md
+```
+
+## 跑测试
+
+```bash
+node test/run.mjs             # 6/6：四跳流水线（legacy 参考实现）+ 租约 + 重试预算
+node test/gui-tools-smoke.mjs # 三工具注册、绝对路径校验、能力筛选、并行排队不串产物
+node test/prompt-test.mjs     # 身份与前置提示词：拼接顺序、原样保留、落盘、清空
+node test/config-schema-test.mjs # 配置 schema、volatile 字段、客户端注册结构
+node test/entry-check.mjs     # 按 loader 方式调入口 + 真实 patch 配置
+node test/probe-workbuddy.mjs # 只读探针：CDP 通不通、选择器还在不在
+node test/live-b.mjs          # 真机：gui_run + gui_review（会真的发消息）
+```
+
+前置：WorkBuddy 冷启动带 `--remote-debugging-port=9222`，`http://127.0.0.1:9222/json/version` 能出 JSON。
+
+## 目录
+
+```
+agent-gui-team/
+├─ package.json          # dsh.bundle.patch → ./cordis.patch.yml
+├─ cordis.patch.yml      # 插入一行：插件本体 + 通道声明
+├─ plugin.js             # 懒加载入口：name / inject / apply
+├─ src/
+│  ├─ host.js            # 三个工具 + 通道池接线
+│  ├─ core/
+│  │  ├─ channel-pool.js # 租约、排队、残留租约清理
+│  │  ├─ store.js        # 只有 channels（Route B 之后不再有 Bot/群）
+│  │  ├─ paths.js        # $DSH_HOME/agent-team
+│  │  └─ pipeline.js     # legacy 四跳，保留作参考实现与 mock 测试
+│  └─ drivers/           # cdp（内置 WebSocket）、workbuddy（真驱动）、mock
+├─ test/
+└─ ui/                   # 右侧面板：未做（要 client 打包链）
+```
+
+## 四条踩过的坑（别再踩）
+
+1. **别固定会话工作区。** 给绝对路径就能写（实测 15–20s 落盘）。会话工作区是"项目分组"，按任务切不现实。
+2. **别用「已完成」计数判完成。** `.cr-document` 是虚拟列表，老节点会卸载，计数会停住甚至倒退。
+   可靠信号：目标目录指纹变了 + 「停止」按钮不在。
+3. **「发送」按钮空输入时是 disabled**，不能当空闲信号。空闲 = 「停止」不存在。
+4. **DSH 的 UI 清单字段是 `dsh.client`**，不是 `dsBot.ui`（后者在 0.2.2-rc.5 里根本不存在）。
+
+## 硬约束
+
+1. 不 patch `@deepseek-ai/dsh*`。
+2. 不写 `<bot-home>/state.json`（ds-bot 的 `state.lock` 单写者领地）。
+3. 不 import 任何 `@deepseek-ai/*`：外部插件装在 profile 里，peer 包解析不到；`ctx.tools.register` 收纯对象即可。
+4. 运行时数据只落 `$DSH_HOME/agent-team/`。
+
+## 安装 / 卸载
+
+```bash
+# 开发用 link:（指向源码，改代码即时生效；已装在 desktop profile 上）
+dsh plugin --profile desktop add link:C:\Enter\dsh-plugins\agent-gui-team
+
+# 发布用 file:（会把整目录拷贝进 node_modules，改源码不生效，必须重装）
+dsh plugin --profile desktop add file:C:\Enter\dsh-plugins\agent-gui-team
+
+# 卸
+dsh plugin --profile desktop remove agent-gui-team
+```
+
+**踩过的坑**：`file:` 是**拷贝**不是链接——装完之后新增的文件不会进去，报 `Cannot find module .../channel-pool.js`。
+开发阶段一律用 `link:`；只有打包发版才用 `file:`。
+
+装完由 `cordis.patch.yml` 插入插件行；通道配置在同一个文件的 `config.team.channels` 里改。
+
+## 把 WorkBuddy 接成模型路由（`agent-gui`）
+
+除了三个工具，这个包还导出第二个入口 `agent-gui-team/llm`，它把 WorkBuddy 注册成
+DSH 的一个 **LLM provider**（路由 `agent-gui`，模型 `workbuddy`）。注册之后：
+
+- DSH / ds-bot 的模型选择器里多一项「WorkBuddy（Agent GUI）」；
+- 给 ds-bot 里某个 Bot 选上它，那个 Bot 就由 GUI 来答；
+- **Bot 的名字、身份提示词、长会话、群聊、记忆仍然是 ds-bot 的**，一行 ds-bot 代码都不用改。
+
+### 用起来
+
+1. 带调试口启动 WorkBuddy，窗口留着别关：
+
+   ```powershell
+   & "C:\Program Files\WorkBuddy\WorkBuddy.exe" --remote-debugging-port=9222
+   ```
+
+2. 重启 DSH（`cordis.patch.yml` 有两行：`agent-gui-team` 和 `agent-gui-llm`）。
+
+3. 在 ds-bot 里新加一个 Bot，把它的模型选成「WorkBuddy（Agent GUI）」。
+   身份、提示词照旧填在 Bot 自己身上——它们会作为「常驻要求」随每轮投递进去。
+
+### 上下文怎么分
+
+**一个 Bot 一张 GUI 会话。** 映射键是 ds-bot 的 `sessionId`，值是 WorkBuddy 左侧会话卡的标题，
+落在 `$DSH_HOME/agent-team/gui-sessions.json`：
+
+```json
+{ "sessionId-abc": { "label": "记住暗号青柠并确认收到", "at": 1796494211447 } }
+```
+
+每轮对话前先切回自己那张卡；卡片被删了会自动新建一张并把映射更新。
+所以 A 的上下文不会跑到 B 那儿，也不会共用同一个窗口里的"当前会话"。
+
+### 你该知道的取舍
+
+- **GUI 只有一个窗口**：所有请求全局排队，第二个请求等第一个说完。等太久就是 `GUI_BUSY/GUI_TIMEOUT`。
+- **不服务插队类用途**：`steward` / `aside` / `auto-review` 直接返回失败，避免后台请求冲掉真人对话；
+  `session-title` / `compaction` / `handoff` 在本地用文本兜底，不打扰 GUI。
+- **没有工具调用**：GUI 自己动手（写文件、开终端），不会回传 tool-call。回到 ds-bot 的只有一段文字。
+- **正文是"读屏"来的**：靠发送前后对比 + 剥掉回显/时间戳/消耗统计。长会话里虚拟列表会卸载老节点，
+  极端情况下只拿到后半段。
+- **报错码**：`GUI_OFFLINE`（WorkBuddy 没开或没开调试口）、`GUI_TIMEOUT`、`CHANNEL_NOT_IDLE`、
+  `APPROVAL_STUCK`（GUI 弹了授权框，需要人点一下）、`INVALID_REQUEST`（插队类用途）。
+
+### 自检
+
+```bash
+node test/llm-adapter-test.mjs   # 契约/隔离/用途分流/并发（不碰真窗口）
+node test/llm-entry-test.mjs     # 入口导出、注册期元数据、patch 配置行
+node test/live-two-bots.mjs      # 真机：两个 Bot 各说各话，验证上下文隔离
+```
+
+## 出现在「创建 Bot › 本地 Agent」里（ACP CLI）
+
+上面那条路由只让 WorkBuddy 出现在 **模型选择器**。ds-bot 的「本地 Agent」列表不认模型路由：
+它的自定义项只有一条路——**一个会说 ACP 的 CLI**（`local-agent-add` → `local-acp:<id>`）。
+所以这个包另外提供了一个 ACP 服务端，把自己伪装成一个本地 Agent CLI：
+
+```
+bin/workbuddy-gui.cmd        ← ds-bot 要的"命令"
+  └─ bin/workbuddy-acp.mjs   ← stdio 上跑 ACP
+       └─ src/acp/server.js  ← initialize / session/new / session/load / session/prompt / cancel
+            └─ WorkBuddy 窗口里的对话
+```
+
+- 每个 ACP 会话 = 一张 WorkBuddy 会话卡，所以**每个 Bot 的上下文还是分开的**；
+- ds-bot 会把 Bot 的身份、团队指令和本轮消息拼进第一次 prompt，原样转给 GUI；
+- 回复以 `session/update` 流式吐回去，结束回 `stopReason: end_turn`；
+- GUI 弹授权框时回 `error`，ds-bot 会把原因显示在聊天里。
+
+### 登记（二选一）
+
+**A. 手动加（立刻生效）**：DSH › 设置 › 本地 Agent › 自定义 Agent › 添加 Agent
+
+| 字段 | 值 |
+| --- | --- |
+| 名称 | `WorkBuddy GUI` |
+| 命令 | `C:\Enter\dsh-plugins\agent-gui-team\bin\workbuddy-gui.cmd` |
+| 参数 | 留空 |
+
+**B. 脚本加（可顺带改分组标题）**：先完全退出 DSH，再
+
+```powershell
+node C:\Enter\dsh-plugins\agent-gui-team\bin\install-dsbot-agent.mjs --rename-group
+```
+
+`--rename-group` 会把这一组的标题从「自定义 Agent」改成「已接入 Agent GUI」
+（直接改 `ds-bot/client.js` 里的一个文案，改前 `.bak-gui-*` 备份；ds-bot 升级后要重跑）。
+不加这个参数就只是登记，不改任何 ds-bot 文件。
+
+然后：`--print` 只预览、`--remove` 撤销。
+
+### 为什么不用 ACP 也能用，为什么还做 ACP
+
+- 只想让 Bot 用 GUI 当大脑：选模型那套（`agent-gui`）更省事，不碰 ds-bot。
+- 想让它出现在「本地 Agent」列表、和 Claude Code / Codex 并列：只有 ACP 这条路。
+
+
+### 界面分组：单独一个「Agent GUI」
+
+ds-bot 没有插件点能插进"创建 Bot"那张卡片，所以这一处只能改它的打包产物
+`client.js`（改前自动备份，脚本幂等）：
+
+```powershell
+node bin/patch-dsbot-ui.mjs            # 打补丁
+node bin/patch-dsbot-ui.mjs --revert   # 用最近的备份还原
+node bin/patch-dsbot-ui.mjs --print    # 只看会改什么
+```
+
+改动只有三处：`CliList` 改名为 `CliList_Vanilla`、插入 `CliList_Groups`、两处调用点换名字。
+效果：运行方式选「本地 Agent」后，列表分成两块——
+
+```
+本地 Agent        ← Claude Code / Codex CLI …
+Agent GUI         ← WorkBuddy GUI
+```
+
+没有 GUI 项时完全走原逻辑，界面一个字都不变；只有 GUI 项时也不会出现"没有找到 Agent CLI"的空态。
+ds-bot 升级会覆盖 `client.js`，升级后重跑一次。
+
+## 回答是怎么从界面里取出来的（2026-12-06 修正）
+
+界面文本长这样（真机）：
+
+```
+<你的话回显>
+02:35
+WorkBuddy
+已完成 11s
+<它的回答>
+共消耗
+0
+0.62
+Hy4 flash
+02:35
+```
+
+取法：**最后一个「已完成」之后、"共消耗"之前**，再逐行剔掉时间戳/`WorkBuddy`/纯数字/模型名/
+`思考中`/`等待模型响应`/`准备中`/`已处理 Ns`/`已消耗` 这类 UI 痕迹。
+
+以前是拿"发送前后的文本差"，但新会话里会残留上一段对话的节点，差值会截错位置——
+表现就是"重启后第一条消息，聊天框里的答案不对，而 GUI 其实做完了"。别再改回去。
+
+说完的判据：`「已完成」计数比投递前多` 且 `没有停止按钮`。只看"文字不动"会提前收尾，
+运行中界面能连续好几秒停在"等待模型响应"。
+
+新增测试：`test/reply-extract-test.mjs`（取文本）、`test/match-card-test.mjs`（找会话卡）、
+`test/live-acp-long.mjs`（真机长提示词一轮）。
