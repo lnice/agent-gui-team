@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import path from "node:path"
-const child = spawn(process.execPath, [path.resolve("bin/workbuddy-acp.mjs"), "--gui", "trae"], { stdio: ["pipe","pipe","pipe"] })
+const child = spawn(process.execPath, [path.resolve("bin/workbuddy-acp.mjs"), "--gui", process.argv[2] || "trae"], { stdio: ["pipe","pipe","pipe"] })
 child.stderr.on("data", d => process.stderr.write(`  [cli] ${d}`))
 let buf = ""; const inbox = []; const waiters = []
 child.stdout.setEncoding("utf8")
@@ -18,3 +18,4 @@ console.log("非法 modelId →", JSON.stringify(bad.error))
 const ok = await ask(4, "session/set_model", { sessionId: created.result.sessionId, modelId: "kuka-t" })
 console.log("合法 modelId →", JSON.stringify(ok.result), "（不投递，只记设置）")
 child.kill()
+

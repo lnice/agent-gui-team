@@ -1,0 +1,11 @@
+import { createChatFor } from '../src/drivers/chat-factory.js'
+const chat = createChatFor('qoder')
+console.log('--- currentModel ---', await chat.currentModel())
+console.log('--- loginStatus ---', JSON.stringify(await chat.loginStatus()))
+const models = await chat.listModels()
+console.log('--- models ---', models.length)
+console.log(JSON.stringify(models.slice(0, 4), null, 1))
+console.log('--- ask ---')
+const r = await chat.ask('只回复四个字：Qoder 已接入')
+console.log(JSON.stringify(r, null, 1))
+chat.close?.(); process.exit(0)

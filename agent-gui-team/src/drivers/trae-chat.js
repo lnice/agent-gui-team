@@ -445,6 +445,24 @@ export function createTraeChat(options = {}) {
     }
   }
 
+  /**
+   * 登录情况：左下角账号区（`.account-host` 里那行"昵称+套餐"，例如「王胖胖免费」）。
+   * 没登录时这块不渲染，或者写成"登录"，都当未登录。
+   */
+  async function loginStatus() {
+    const raw = await (await ensure()).evaluate(`(() => {
+      const el = document.querySelector('[class*="account-host"], [class*="accountTrigger"]');
+      const text = el ? (el.innerText || '').replace(/\\s+/g, ' ').trim() : '';
+      return { text };
+    })()`)
+    const text = String(raw?.text ?? '').trim()
+    if (!text || /登录|Sign in|Log in/i.test(text)) return { ok: false, signedIn: false, account: '', plan: '' }
+    const planMatch = text.match(/(免费|Pro|专业版|基础版|会员|Team|企业版)\s*$/i)
+    const plan = planMatch ? planMatch[1] : ''
+    const account = plan ? text.slice(0, text.length - plan.length).trim() : text
+    return { ok: true, signedIn: true, account: account || text, plan }
+  }
+
   return {
     read,
     raw: () => ensure(),
@@ -454,6 +472,7 @@ export function createTraeChat(options = {}) {
     ensureModel,
     currentModel,
     listModels,
+    loginStatus,
     ask,
     close() { page?.close(); page = null },
   }

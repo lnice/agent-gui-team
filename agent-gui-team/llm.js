@@ -16,6 +16,7 @@ import { createChatFor } from './src/drivers/chat-factory.js'
 import { resolveTarget } from './src/drivers/targets.js'
 import { resolveRoot } from './src/core/paths.js'
 import { readModelCache, expandModels } from './src/drivers/model-catalog.js'
+import { startStatusServer } from './src/drivers/status.js'
 
 export const name = 'agent-gui-llm'
 export const inject = ['llm']
@@ -62,6 +63,19 @@ export function apply(ctx, config = {}) {
   // 一个路由一个适配器；DSH 拿它去填 provider 列表和流式调用
   ctx.effect(() => ctx.llm.registerAdapter([ROUTE], adapter))
   ctx.effect(() => () => { for (const c of Object.values(chats)) c.close() })
+
+  // 「本地 Agent」那一栏不显示命令行路径，改成各份 GUI 的当前登录情况：
+  // 这里定时读账号 + 开一个 127.0.0.1 的小口，界面补丁从那儿取（bin/patch-dsbot-ui.mjs）
+  if (config.statusServer !== false) {
+    ctx.effect(() => {
+      const status = startStatusServer({
+        chats,
+        root,
+        log: m => ctx.logger?.info?.(`[agent-gui-llm] ${m}`),
+      })
+      return () => status.close()
+    })
+  }
 
   ctx.logger?.info?.(`[agent-gui-llm] 路由已挂：${ROUTE} / ${ids.join(', ')}；GUI 模型 ${models.length} 条${cache ? `（缓存 ${cache.updatedAt ?? '无时间'}）` : '（无缓存，用兜底清单）'}`)
 }

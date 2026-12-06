@@ -566,6 +566,23 @@ export function createChatGui(options = {}) {
     }
   }
 
+  /**
+   * 登录情况：账号快照挂在 window.__initialAccount（页面 URL 里也有一份，但那个是加载时快照，
+   * 登出/换号后不一定刷新，所以优先读全局对象）。读不到就当"没登录/没开"。
+   */
+  async function loginStatus() {
+    const raw = await (await ensure()).evaluate(`(() => {
+      try {
+        const a = window.__initialAccount;
+        if (!a || !a.uid) return null;
+        return { uid: String(a.uid), nickname: String(a.nickname || ''), edition: String(a.editionType || '') };
+      } catch (e) { return null }
+    })()`)
+    if (!raw) return { ok: false, signedIn: false, account: '', plan: '' }
+    const plan = /pro|enterprise|team|vip/i.test(raw.edition) ? (raw.edition || 'Pro') : '免费'
+    return { ok: true, signedIn: true, account: raw.nickname || raw.uid.slice(0, 8), plan }
+  }
+
   return {
     read,
     // 探针/调试用：拿到底层 CDP 页面
@@ -576,6 +593,7 @@ export function createChatGui(options = {}) {
     currentModel,
     listModels,
     ensureModel,
+    loginStatus,
     ask,
     close() { page?.close(); page = null },
   }

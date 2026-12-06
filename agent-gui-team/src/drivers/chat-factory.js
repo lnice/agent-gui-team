@@ -7,11 +7,13 @@
  */
 import { createChatGui } from './workbuddy-chat.js'
 import { createTraeChat } from './trae-chat.js'
+import { createQoderChat } from './qoder-chat.js'
 import { resolveTarget } from './targets.js'
 
 const FACTORY = {
   'workbuddy-chat': createChatGui,
   'trae-chat': createTraeChat,
+  'qoder-chat': createQoderChat,
 }
 
 export function createChatFor(targetId, options = {}) {

@@ -291,7 +291,7 @@ node bin/patch-dsbot-ui.mjs --print    # 只看会改什么
 
 ```
 Agent CLI         ← Claude Code / Codex CLI …
-Agent GUI         ← WorkBuddy / WorkBuddy AI / Trae CN
+Agent GUI         ← WorkBuddy / WorkBuddy AI / Trae CN / Qoder CN
 ```
 
 没有 GUI 项时完全走原逻辑，界面一个字都不变；只有 GUI 项时也不会出现"没有找到 Agent CLI"的空态。
@@ -352,6 +352,42 @@ node bin/gui-launch.mjs --check --gui workbuddy-ai   # 只看有没有开
 **上下文隔离**：同一个 Bot 在两份 GUI 里各有一张会话卡，映射键是 `guiId::sessionId`
 （`gui-sessions.json`），互不抢卡；写锁也按 GUI 分开，两个窗口可以同时干活。
 
+## 第四份 GUI：Qoder CN（2026-12-06）
+
+| GUI | 安装目录 | 调试口 | 模型 id / 通道 | 驱动 |
+| --- | --- | --- | --- | --- |
+| Qoder CN | `C:\Users\99342\AppData\Local\Programs\Qoder CN`（启动器在 `...\Local\Qoder CN\Qoder CN Launcher`） | 9225 | `qoder` | `src/drivers/qoder-chat.js` |
+
+Qoder CN（0.6.2 / Electron 43）也是 VS Code 系的 AI IDE，但工作台是它自己的一套，Trae 的选择器一个都不能用。
+
+```powershell
+node bin/gui-launch.mjs --gui qoder           # 冷启动带 9225
+node bin/gui-launch.mjs --check               # 四份一起体检
+node bin/install-dsbot-agent.mjs --only qoder # 登记进「本地 Agent › Agent GUI」
+```
+
+**连页面时必须收紧 match**：同一个 9225 端口下还有一个 `externalDock.html` 的 Dock 页（只有 36x268），
+按 scheme `qoder-cn-app` 匹配会连到它，然后"找不到输入框"。所以要 `workbenchScope=primary`（主窗口 URL 里带这个）。
+
+**发送与判据**：输入框是 `DIV.loop-rich-editor[contenteditable="true"]`（必须 `Input.insertText`）；
+`button[aria-label="发送消息"]` 打字后才出现，运行中变成 `aria-label="停止生成"`。
+所以"说完了" = 停止生成消失 + 发送消息回来 + `.markdown-presentation` 块数超过基线。
+
+**倍率的符号是 `×`**（`MiniMax-M4 上新 0.16×`），WorkBuddy/Trae 都是 `x`。`parseModelLabel` 统一归一成 `0.16x`，
+条目里的「上新 / 错峰 N 折」进 `note`。Qoder 目前没有免费模型，最便宜 0.1×。
+
+**登录状态**：未登录时左下按钮 `aria-label="登录"`，登录后是「打开用户菜单」。
+所以这一行只能显示「已登录 / 未登录」，没有昵称和套餐（Qoder 没暴露账号 API）。
+注意别为了读昵称去点那个按钮 —— 未登录时点了会进登录等待页并把主窗口锁在 690x446，只能重启进程。
+
+**踩过的坑**：
+
+- `connectPage` 抢到 Dock 页 → 必须用 `workbenchScope=primary`
+- 点「打开用户菜单」触发登录流程，窗口锁死在登录页，只能 taskkill 后重来
+- 模型下拉的行是 `[role="menuitem"][data-model-value]`，收起用 Esc
+
+新增测试：`test/qoder-test.mjs`（清洗 / 标题匹配 / 目标表 / 驱动工厂 / 选择器 / 倍率 ×）。
+
 ## 第三份 GUI：Trae CN（2026-12-06）
 
 | GUI | 安装目录 | 调试口 | 模型 id / 通道 | 驱动 |
@@ -363,8 +399,8 @@ Trae CN（1.107.1 / Electron 39）是 VS Code 系的 AI IDE，界面和 WorkBudd
 
 ```powershell
 node bin/gui-launch.mjs --gui trae            # 冷启动带 9224
-node bin/gui-launch.mjs --check               # 三份一起体检（不带 --gui 就全查）
-node bin/install-dsbot-agent.mjs              # 三条一起登记进「本地 Agent › Agent GUI」
+node bin/gui-launch.mjs --check               # 四份一起体检（不带 --gui 就全查）
+node bin/install-dsbot-agent.mjs              # 四条一起登记进「本地 Agent › Agent GUI」
 ```
 
 **模型**：默认切到 `DeepSeek-V4.1-Flash`（0.06x，便宜、不排队）。免费模型 `Kuka-T` 常年在排队
@@ -444,7 +480,7 @@ Trae 是整行 innerText 拼在一起，得按"最后一个 `\d.x` 是价格"拆
 
 清单来源：`$DSH_HOME/agent-team/gui-models.json`，由
 ```powershell
-node bin/refresh-models.mjs            # 三份都刷（会点开各 GUI 的模型下拉，只读不选）
+node bin/refresh-models.mjs            # 四份都刷（会点开各 GUI 的模型下拉，只读不选）
 node bin/refresh-models.mjs --gui trae
 ```
 
@@ -470,7 +506,7 @@ ds-bot 升级会覆盖 `client.js`，升级后重跑一次就好；`--revert` �
 
 **约束（必须知道）**：Trae / WorkBuddy 的模型是**应用级**的，不是会话级。同一个 GUI 上
 两个 Bot 选了不同模型，就是每轮互相切一次——串行闸门能保证不出错，但每次切会多几秒界面操作，
-而且会改掉那个窗口里的全局选择。真要让两个 Bot 长期各用各的模型，绑不同 GUI（9222 / 9223 / 9224）。
+而且会改掉那个窗口里的全局选择。真要让两个 Bot 长期各用各的模型，绑不同 GUI（9222 / 9223 / 9224 / 9225）。
 
 **切模型的两个坑**（真机踩的）：
 
@@ -505,6 +541,7 @@ node test\acp-test.mjs                     # 含模型协商用例
 node test\live-acp-models.mjs             # 真 CLI：session/new 报几条、set_model 收不收
 node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe 解析，确认条目形状
 ```
+
 
 
 

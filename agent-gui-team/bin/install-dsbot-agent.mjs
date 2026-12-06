@@ -39,6 +39,7 @@ const ENTRIES = [
   { gui: 'workbuddy', name: 'WorkBuddy', args: [] },
   { gui: 'workbuddy-ai', name: 'WorkBuddy AI', args: ['--gui', 'workbuddy-ai'] },
   { gui: 'trae', name: 'Trae CN', args: ['--gui', 'trae'] },
+  { gui: 'qoder', name: 'Qoder CN', args: ['--gui', 'qoder'] },
 ]
 
 const argv = process.argv.slice(2)

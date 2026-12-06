@@ -335,3 +335,26 @@ ds-bot 把团队指令 + Bot 身份 + 本轮消息拼进第一次 prompt，这�
 
 验证：`reply-extract-test.mjs`、`match-card-test.mjs`（离线）、`live-acp-long.mjs`、
 `live-two-bots.mjs`（真机）。`test/host-smoke.mjs` 里过时的工具名断言同步修好。
+
+### 3.12 第四份 GUI：Qoder CN（2026-12-06）
+
+| GUI | 主 exe | 调试口 | 模型 id | 驱动 |
+| --- | --- | --- | --- | --- |
+| Qoder CN 0.6.2 | `C:\Users\99342\AppData\Local\Programs\Qoder CN\Qoder CN.exe` | 9225 | `qoder` | `src/drivers/qoder-chat.js` |
+
+启动器在 `C:\Users\99342\AppData\Local\Qoder CN\Qoder CN Launcher`（里面只有 state.ini / install.ini），
+真正安装目录是 `...\Local\Programs\Qoder CN`；用户数据 `~\AppData\Roaming\com.qodercn.app.stable`；scheme `qoder-cn-app`。
+
+- 连页面：必须 `match: ['workbenchScope=primary','renderer/index.html']`。同端口还有一个 `externalDock.html`
+  的 Dock 页（36x268），按 scheme 匹配会连错，然后"找不到输入框"。
+- 输入/发送：`DIV.loop-rich-editor[contenteditable="true"]` + `Input.insertText`；
+  `button[aria-label="发送消息"]` 打字后才出现，运行中变 `aria-label="停止生成"`。
+- 判据：停止生成消失 + 发送消息回来 + `.markdown-presentation` 块数 > 基线。
+- 模型：`[role="menuitem"][data-model-value]`，共 15 款（Auto / 快速 + 13 个真模型），
+  **倍率符号是 `×`**，`parseModelLabel` 已兼容并归一成 `x`；「上新 / 错峰 N 折」进 note。
+  Qoder 没有免费模型（最低 0.1×）。
+- 登录：未登录时左下 `aria-label="登录"`，登录后是「打开用户菜单」。**别去点那个按钮探昵称** ——
+  未登录时点了会进登录等待页并把主窗口锁在 690x446，只能 taskkill 重启。
+  所以「Agent GUI」那一行对 Qoder 只显示「未登录 / 已登录」。
+- 状态口 `45231/status` 已带 qoder（`ok:true, signedIn:false`），界面补丁 E 把文案改成按 signedIn 判，
+  未登录不再误显「已登录」。

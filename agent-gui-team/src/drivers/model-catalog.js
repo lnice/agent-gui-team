@@ -64,6 +64,16 @@ export function displayNameOf(model = {}) {
     { name: 'Seed-Code', note: '专属补贴', price: '0.06x' },
     { name: 'GLM-5.3-Flash', note: '', price: '0.08x' },
   ],
+  // Qoder 的倍率符号在界面上是 ×，这里统一写成 x
+  qoder: [
+    { name: 'Auto', note: '', price: '0.3x' },
+    { name: '快速', note: '', price: '0.6x' },
+    { name: 'Qwen4-Max', note: '', price: '0.4x' },
+    { name: 'Qwen3.8-Flash', note: '', price: '0.1x' },
+    { name: 'MiniMax-M4', note: '上新', price: '0.16x' },
+    { name: 'DeepSeek-V4-Pro', note: '', price: '0.5x' },
+    { name: 'Kimi-K3.1-Pro', note: '', price: '1.0x' },
+  ],
 }
 
 export const cachePathOf = root => path.join(root, 'gui-models.json')

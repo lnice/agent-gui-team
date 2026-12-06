@@ -48,6 +48,23 @@ export const GUI_TARGETS = {
       '--disable-features=CalculateNativeWinOcclusion',
     ],
   },
+  // Qoder CN：VS Code 系（Electron 43）的 AI IDE，跟 Trae 同源但面板是它自己的一套。
+  qoder: {
+    id: 'qoder',
+    name: 'Qoder CN',
+    port: 9225,
+    // 主窗口 URL 里带 workbenchScope=primary；同一个端口还有个 36x268 的 Dock 页，别连错
+    match: ['workbenchScope=primary', 'renderer/index.html'],
+    exe: 'C:\\Users\\99342\\AppData\\Local\\Programs\\Qoder CN\\Qoder CN.exe',
+    process: 'Qoder CN',
+    driver: 'qoder-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
 }
 
 export const TARGET_IDS = Object.keys(GUI_TARGETS)

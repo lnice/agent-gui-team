@@ -31,9 +31,11 @@ const source = bundle.slice(start, end)
 const createElement = (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() })
 const Vanilla = function CliList_Vanilla() {}
 
-const Groups = new Function('import_react33', 'CliList_Vanilla', `${source}; return CliList_Groups`)(
+const Groups = new Function('import_react33', 'CliList_Vanilla', 'useAgentGuiStatus', `${source}; return CliList_Groups`)(
   { createElement },
   Vanilla,
+  // 补丁 C 会在 CliList_Groups 里调用它（读登录状态），测试里不需要真的去 fetch
+  () => {},
 )
 
 const agents = [
@@ -90,6 +92,21 @@ const listsOf = tree => (tree.children ?? []).filter(child => child && child.typ
   assert.deepEqual(headingsOf(tree), ['Agent GUI'])
 }
 
-console.log('UI 分组：CLI 与 GUI 分两组、无 GUI 时退回原样、只剩 GUI 时无空态、选中与回调透传、按路由兜底——全通过。')
+// 5b. 四份 GUI（含 Qoder CN）都归到 Agent GUI 组
+{
+  const four = [
+    { route: 'local-claude-code', name: 'Claude Code' },
+    { route: 'local-acp:agent-workbuddy-abc', name: 'WorkBuddy' },
+    { route: 'local-acp:agent-workbuddy-ai-abc', name: 'WorkBuddy AI' },
+    { route: 'local-acp:agent-trae-abc', name: 'Trae CN' },
+    { route: 'local-acp:agent-qoder-abc', name: 'Qoder CN' },
+  ]
+  const tree = Groups({ agents: four, known: true, scanning: false, refresh() {}, selected: '', onPick() {}, actions: {} })
+  const lists = listsOf(tree)
+  assert.deepEqual(lists[0].props.agents.map(a => a.name), ['Claude Code'])
+  assert.deepEqual(lists[1].props.agents.map(a => a.name), ['WorkBuddy', 'WorkBuddy AI', 'Trae CN', 'Qoder CN'])
+}
+
+console.log('UI 分组：CLI 与 GUI 分两组、无 GUI 时退回原样、只剩 GUI 时无空态、选中与回调透传、按路由兜底、Qoder 归组——全通过。')
 
 

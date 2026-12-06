@@ -50,6 +50,7 @@ if (revert) {
 
 const MARK_A = 'CliList_Groups'
 const MARK_B = 'modelNameLabel'
+const MARK_C = 'useAgentGuiStatus'
 const original = fs.readFileSync(file, 'utf8')
 const count = (text, needle) => text.split(needle).length - 1
 
@@ -77,7 +78,7 @@ function stageA(text) {
     '  var isGui = function (a) {',
     '    var name = String((a && a.name) || "");',
     '    var route = String((a && a.route) || "");',
-    '    return /workbuddy|agent gui|trae/i.test(name) || /agent-workbuddy|agent-trae/.test(route);',
+    '    return /workbuddy|agent gui|trae|qoder/i.test(name) || /agent-workbuddy|agent-trae|agent-qoder/.test(route);',
     '  };',
     '  var gui = all.filter(isGui);',
     '  var rest = all.filter(function (a) { return !isGui(a); });',
@@ -148,17 +149,120 @@ function stageB(text) {
   return { text: next, applied: true }
 }
 
+/**
+ * 补丁 C：Agent GUI 那一行不显示命令行路径，改成当前 GUI 的登录情况
+ * （数据来自插件起的 127.0.0.1:45231/status）
+ */
+function stageC(text) {
+  if (text.includes(MARK_C)) return { text, applied: false, note: '已有 useAgentGuiStatus' }
+
+  const CARD = 'function CliCard({ agent, selected, onPick }) {'
+  const META = '      cliMeta(agent)'
+  const ALL = '  var all = Array.isArray(agents) ? agents : [];'
+  if (count(text, CARD) !== 1) return { text, applied: false, error: `锚点不对：CliCard 出现 ${count(text, CARD)} 次` }
+  if (count(text, META) !== 1) return { text, applied: false, error: `锚点不对：cliMeta(agent) 出现 ${count(text, META)} 次` }
+  if (count(text, ALL) !== 1) return { text, applied: false, error: `锚点不对：CliList_Groups 的 all 行出现 ${count(text, ALL)} 次（先打补丁 A）` }
+
+  const HELPERS = [
+    'var __agentGuiStatus = null;',
+    'function isAgentGui(agent) {',
+    '  var name = String((agent && agent.name) || "");',
+    '  var route = String((agent && agent.route) || "");',
+    '  return /workbuddy|agent gui|trae|qoder/i.test(name) || /agent-workbuddy|agent-trae|agent-qoder/.test(route);',
+    '}',
+    'function guiStatusOf(agent) {',
+    '  var map = __agentGuiStatus || {};',
+    '  var name = String((agent && agent.name) || "");',
+    '  for (var key in map) { if (map[key] && String(map[key].gui || "") === name) return map[key]; }',
+    '  var probe = String((agent && agent.route) || "").replace("local-acp:", "");',
+    '  var guess = probe.indexOf("workbuddy-ai") >= 0 ? "workbuddy-ai" : probe.indexOf("workbuddy") >= 0 ? "workbuddy" : probe.indexOf("trae") >= 0 ? "trae" : probe.indexOf("qoder") >= 0 ? "qoder" : "";',
+    '  return guess ? (map[guess] || null) : null;',
+    '}',
+    'function guiStatusMeta(agent) {',
+    '  var st = guiStatusOf(agent);',
+    '  var text = st === null ? "状态未知" : !st.ok ? "未连接" : st.signedIn ? ((st.account || "已登录") + (st.plan ? " · " + st.plan : "")) : "未登录";',
+    '  return (0, import_react33.createElement)("span", { className: "bt-cli-meta", "data-state": st && st.ok ? "true" : "false", title: "当前 GUI 的登录情况" },',
+    '    (0, import_react33.createElement)("i", { className: "bt-cli-dot", "aria-hidden": true }),',
+    '    text',
+    '  );',
+    '}',
+    'function useAgentGuiStatus() {',
+    '  var bump = (0, import_react33.useState)(0)[1];',
+    '  (0, import_react33.useEffect)(function () {',
+    '    var alive = true;',
+    '    var load = function () {',
+    '      fetch("http://127.0.0.1:45231/status").then(function (r) { return r.json() }).then(function (j) {',
+    '        if (!alive) return;',
+    '        __agentGuiStatus = (j && j.targets) || {};',
+    '        bump(function (n) { return n + 1 });',
+    '      }).catch(function () {',
+    '        if (!alive) return;',
+    '        __agentGuiStatus = __agentGuiStatus || {};',
+    '        bump(function (n) { return n + 1 });',
+    '      });',
+    '    };',
+    '    load();',
+    '    var timer = setInterval(load, 30000);',
+    '    return function () { alive = false; clearInterval(timer) };',
+    '  }, []);',
+    '}',
+    '',
+  ].join('\n')
+
+  let next = text.replace(CARD, `${HELPERS}${CARD}`)
+  next = next.replace(META, '      isAgentGui(agent) ? guiStatusMeta(agent) : cliMeta(agent)')
+  next = next.replace(ALL, `  useAgentGuiStatus();\n${ALL}`)
+
+  if (!next.includes(MARK_C) || next === text) return { text, applied: false, error: '改写没生效（登录状态）' }
+  return { text: next, applied: true }
+}
+
+/**
+ * 补丁 D：把新接入的 GUI（Qoder CN）也归进「Agent GUI」那两组
+ * 补丁 A/B/C 是"一次性插入"，已经打过的机器不会重插，所以再加一道
+ * "把已有正则放宽"的改写，保证老机器也能认出新 GUI。
+ */
+function stageD(text) {
+  const before = text
+  let next = text
+    .split('/workbuddy|agent gui|trae/i').join('/workbuddy|agent gui|trae|qoder/i')
+    .split('/agent-workbuddy|agent-trae/').join('/agent-workbuddy|agent-trae|agent-qoder/')
+  const GUESS_OLD = 'probe.indexOf("trae") >= 0 ? "trae" : ""'
+  if (next.includes(GUESS_OLD)) {
+    next = next.split(GUESS_OLD).join('probe.indexOf("trae") >= 0 ? "trae" : probe.indexOf("qoder") >= 0 ? "qoder" : ""')
+  }
+  if (next === before) return { text, applied: false, note: '已含 Qoder' }
+  return { text: next, applied: true }
+}
+
+/**
+ * 补丁 E：登录状态文案按 signedIn 判定
+ * 补丁 C 只看了 ok（连得上 GUI），Qoder 未登录但连得上，会误显示「已登录」。
+ */
+function stageE(text) {
+  const OLD = '  var text = st === null ? "状态未知" : st.ok ? ((st.account || "已登录") + (st.plan ? " · " + st.plan : "")) : "未登录 / 未连接";'
+  const NEW = '  var text = st === null ? "状态未知" : !st.ok ? "未连接" : st.signedIn ? ((st.account || "已登录") + (st.plan ? " · " + st.plan : "")) : "未登录";'
+  if (!text.includes(OLD)) return { text, applied: false, note: '登录状态文案已是最新' }
+  return { text: text.split(OLD).join(NEW), applied: true }
+}
+
 const steps = []
 if (dryRun) {
   const a = stageA(original)
   const b = stageB(a.text)
+  const c = stageC(b.text)
+  const d = stageD(c.text)
+  const e = stageE(d.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
-  process.exit(a.error || b.error ? 1 : 0)
+  process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
+  process.stdout.write(`补丁 D（把 Qoder 也归进 Agent GUI）：${d.error ?? (d.applied ? '会改' : d.note)}\n`)
+  process.stdout.write(`补丁 E（未登录显示「未登录」）：${e.error ?? (e.applied ? '会改' : e.note)}\n`)
+  process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)

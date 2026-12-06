@@ -27,11 +27,12 @@ assert.equal(matchTaskIndex(tasks, '无关的任务'), -1)
 assert.equal(matchTaskIndex(tasks, ''), -1)
 assert.equal(matchTaskIndex(null, 'x'), -1)
 
-// 3. 目标表：三份 GUI，端口各不相同
-assert.deepEqual(Object.keys(GUI_TARGETS), ['workbuddy', 'workbuddy-ai', 'trae'])
+// 3. 目标表：四份 GUI，端口各不相同
+assert.deepEqual(Object.keys(GUI_TARGETS), ['workbuddy', 'workbuddy-ai', 'trae', 'qoder'])
 assert.equal(resolveTarget('trae').port, 9224)
 assert.equal(resolveTarget('trae').match, 'TRAE')
-assert.deepEqual(new Set(['workbuddy', 'workbuddy-ai', 'trae'].map(id => resolveTarget(id).port)), new Set([9222, 9223, 9224]))
+assert.equal(resolveTarget('qoder').port, 9225)
+assert.deepEqual(new Set(['workbuddy', 'workbuddy-ai', 'trae', 'qoder'].map(id => resolveTarget(id).port)), new Set([9222, 9223, 9224, 9225]))
 
 // 4. 工厂按 driver 字段挑实现：Trae 有自己的 ensureModel，WorkBuddy 没有
 const trae = createChatFor('trae', {})
@@ -56,6 +57,13 @@ assert.deepEqual(parseModelLabel('GLM-5.4'), { name: 'GLM-5.4', note: '', price:
 assert.deepEqual(parseModelLabel('  Step-5   0.61x '), { name: 'Step-5', note: '', price: '0.61x', raw: 'Step-5 0.61x' })
 assert.equal(parseModelLabel('').name, '')
 assert.equal(parseModelLabel(null).raw, '')
+
+// 6b. Qoder 的倍率符号是 ×，还要带「上新」这种备注
+assert.deepEqual(parseModelLabel('MiniMax-M4 上新 0.16×'), {
+  name: 'MiniMax-M4', note: '上新', price: '0.16x', raw: 'MiniMax-M4 上新 0.16×',
+})
+assert.deepEqual(parseModelLabel('Auto 0.3×'), { name: 'Auto', note: '', price: '0.3x', raw: 'Auto 0.3×' })
+assert.deepEqual(parseModelLabel('Kimi-K3.1-Pro 1.0×'), { name: 'Kimi-K3.1-Pro', note: '', price: '1.0x', raw: 'Kimi-K3.1-Pro 1.0×' })
 
 // 7. 读模型的接口在
 const trae2 = createChatFor('trae', {})
