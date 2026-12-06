@@ -489,6 +489,7 @@ node bin/refresh-models.mjs --gui trae
 
 ```powershell
 node test\acp-test.mjs                     # 含模型协商用例
-node test\probe-acp-models.mjs             # 真 CLI：session/new 报几条、set_model 收不收
-node test\probe-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe 解析，确认条目形状
+node test\live-acp-models.mjs             # 真 CLI：session/new 报几条、set_model 收不收
+node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe 解析，确认条目形状
 ```
+
