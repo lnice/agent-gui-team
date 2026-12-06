@@ -33,6 +33,8 @@ $targets = @(
   @{ id = 'minimax';   exe = 'C:\Users\99342\AppData\Local\Programs\MiniMax Code\MiniMax Code.exe'; ico = @('C:\Users\99342\AppData\Local\Programs\MiniMax Code\uninstallerIcon.ico'); png = @() }
   # OrcaTerm 安装目录里只有 exe，没有 png/ico，只能从 exe 抽
   @{ id = 'orca';      exe = 'C:\Users\99342\AppData\Local\OrcaTerm\OrcaTerm.exe'; png = @() }
+  # 豆包工作：app 目录里只有安装资源，没有产品图标，也从主 exe 抽
+  @{ id = 'doubao';    exe = 'C:\Users\99342\AppData\Local\Doubao\Application\Doubao.exe'; png = @() }
 )
 
 function Convert-ToPng {

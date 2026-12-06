@@ -552,7 +552,7 @@ node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe
 
 
 
-## 目前接进来的 14 份 GUI（2026-12-06）
+## 目前接进来的 15 份 GUI（2026-12-07）
 
 | id | 名称 | 端口 | 启动 |
 | --- | --- | --- | --- |
@@ -570,8 +570,9 @@ node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe
 | `qianwengo` | 千问 GO | 9233 | `--gui qianwengo` |
 | `minimax` | MiniMax Code | 9234 | `--gui minimax` |
 | `orca` | OrcaTerm（腾讯云终端） | 9235 | `--gui orca`（调试口靠 `env`，见下） |
+| `doubao` | 豆包工作 | 9236 | `--gui doubao`（独立配置目录，见下） |
 
-加第 15 份要同时改五处，漏一处就会出问题：
+加第 16 份要同时改五处，漏一处就会出问题：
 
 1. `src/drivers/targets.js` 加 target（端口、match、进程名、exe、驱动名、启动参数）；
 2. `src/drivers/chat-factory.js` 注册驱动；
@@ -600,3 +601,24 @@ env: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9235' }
 
 OrcaTerm Agent 是**运维执行型** Agent（会真的敲终端命令，默认权限「请求批准」），
 驱动只负责投递和读答案，不会替它点批准；投递指令最好写成不需要批准的任务。
+
+### 豆包工作：它和别的不一样，不能碰主窗口
+
+豆包是用户日常在用、办公模式也跑在里面的主应用（本轮的真实情况：这个 agent 自己就住在豆包里）。
+所以**绝不按进程名杀豆包**。做法是给驱动单独一份配置目录，另起一个实例：
+
+```
+--remote-debugging-port=9236 --user-data-dir=C:\Users\99342\.dsh\agent-team\doubao-profile
+```
+
+- 多开是允许的（换了 user-data-dir 就不吃单实例锁），实测主窗口 18 个进程一个都不受牵连
+- `targets.js` 里这条因此多了 `killBy: 'doubao-profile'`，`gui-launch` 只在命令行含这个片段的进程里挑着杀
+- 首次会给一份空配置：豆包按设备自动登录，实测直接带上了账号，不需要扫码（万一落到登录页，在那个独立窗口里扫一次即可，配置目录会记住）
+- 同一个实例里有 `doubao-background` / `doubao-launcher` / `doubao-chat` 三个 page，`match` 只认 `doubao-chat/chat`
+- 必须带 `--disable-features=CalculateNativeWinOcclusion`：被别的窗口盖住时 Chromium 会把页面判成 hidden，Radix 的模型下拉直接不挂载内容，点不开
+- 选择器走 data-testid：`[data-testid="union_message"]`（角色看内部 `[data-message-role]`）、
+  `[data-testid="message_text_content"]`（带 `data-streaming="true|false"`，判运行中最可靠）、
+  `button[aria-label="发送"]`、`[data-testid="chat_input_action_model"]`
+- 两个坑：① 新配置首启会弹「手机控制电脑」引导层，整页被遮罩盖住，所有点击落空，得点弹层右上角关掉；
+  ② 侧栏类名是 `group/sidebar_nav_item`（带斜杠），只能用 `[class*="sidebar_nav_item"]`
+- 模型 18 档（含「自动」），倍率就是菜单里写的（0.03x–1.48x）；「豆包 2.1 Pro」在免费体验账号上点了会弹套餐弹层、切不过去，驱动会把它关掉并返回 false

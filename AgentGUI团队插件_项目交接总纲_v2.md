@@ -495,13 +495,13 @@ ds-bot 的「本地 Agent」列表本来给每一行画首字母方块（`AgentL
 
 ## §3.17 进入第 12 份之后的接线清单
 
-- `src/drivers/targets.js`：现 **14 条** `GUI_TARGETS`（端口 9222–9235；`orca` 带 `env`）
+- `src/drivers/targets.js`：现 **15 条** `GUI_TARGETS`（端口 9222–9236；`orca` 带 `env`，`doubao` 带 `killBy` + 独立配置目录）
 - `cordis.patch.yml` 的 `targets` 必须同步加 id，**漏了状态口就只有少一份**（本轮实际踩到：DSH 起来后 `/status` 只报 11 个）
-- `src/drivers/model-catalog.js` `FALLBACK_MODELS`：14 组兜底
-- `bin/install-dsbot-agent.mjs`：`ENTRIES` 14 条（按 `--gui` 认条目，幂等）
-- `bin/patch-dsbot-ui.mjs`：stage A–M；M 段管 `orca` 归组，H 段管图标 id
+- `src/drivers/model-catalog.js` `FALLBACK_MODELS`：15 组兜底
+- `bin/install-dsbot-agent.mjs`：`ENTRIES` 15 条（按 `--gui` 认条目，幂等）
+- `bin/patch-dsbot-ui.mjs`：stage A–N；N 段管 `doubao` 归组，H 段管图标 id
 - `bin/build-icons.ps1`：跑一遍才出 `icons/<id>.png`
-- 顺序：杀 DSH → 打补丁 → `install-dsbot-agent.mjs` → 起 DSH，状态口应报 14 个 target
+- 顺序：杀 DSH → 打补丁 → `install-dsbot-agent.mjs` → 起 DSH，状态口应报 15 个 target
 
 ### MiniMax Code（第 13 份，9234）
 - 安装 `C:\Users\99342\AppData\Local\Programs\MiniMax Code`，Electron + Chromium 148，asar 没删调试开关，冷启动带调试口就能连
@@ -520,3 +520,15 @@ ds-bot 的「本地 Agent」列表本来给每一行画首字母方块（`AgentL
 - 坑：① Escape 会关掉整个 Agent 面板；② 左栏被起始页遮罩盖住，坐标点击无效，必须 `el.click()`；③ 正文加载比选中态慢一拍
 - 它是运维执行型 Agent（会真敲命令，默认「请求批准」），驱动只投递与读答案、不代点批准
 - 图标只能从 `OrcaTerm.exe` 里抽
+
+### 豆包工作（第 15 份，9236）
+- 安装 `C:\Users\99342\AppData\Local\Doubao\Application`，Doubao 2.38.20，Electron（Chromium 147）；没有 app.asar，逻辑在 `app\Doubao.dll`
+- **主应用不能碰**：这是用户日常在用、办公模式跑在里面的主应用（本 agent 自己就住在里面）。按进程名 taskkill 会连主窗口一起关
+  - 用独立配置目录另起一份：`--user-data-dir=C:\Users\99342\.dsh\agent-team\doubao-profile`
+  - `targets.doubao.killBy = 'doubao-profile'`，`gui-launch` 只杀命令行含这片段的进程（实测主窗口 18 个进程零影响）
+  - 独立配置按设备自动登录，实测直接带上账号
+- 必须带 `--disable-features=CalculateNativeWinOcclusion`，否则被遮挡时页面判 hidden，模型下拉不挂载也点不开
+- 三条 page：background / launcher / chat，只认 `doubao-chat/chat`
+- 选择器全走 data-testid：`union_message`、`message_text_content`（`data-streaming`）、`button[aria-label="发送"]`、`chat_input_action_model`
+- 坑：首启「手机控制电脑」引导层遮罩全页；侧栏类名带斜杠要 `[class*=]`；Radix 留空壳菜单
+- 模型 18 档带倍率；「豆包 2.1 Pro」在免费体验账号上切不过去（弹套餐）

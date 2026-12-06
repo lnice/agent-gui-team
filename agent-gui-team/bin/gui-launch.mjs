@@ -50,7 +50,24 @@ async function alive() {
   } catch { return false }
 }
 
+/** 认「这份实例」的进程：带 killBy 的只挑命令行含该片段的，别误杀同名主程序 */
+function pidsOf(target) {
+  const filter = `Name='${target.process}.exe'`
+  const where = target.killBy
+    ? `Where-Object { $_.CommandLine -like '*${target.killBy}*' }`
+    : 'Where-Object { $true }'
+  try {
+    const out = execFileSync('powershell', ['-NoProfile', '-Command',
+      `Get-CimInstance Win32_Process -Filter "${filter}" | ${where} | ForEach-Object { $_.ProcessId }`,
+    ], { encoding: 'utf8' })
+    return out.split(/\s+/).filter(Boolean).map(Number)
+  } catch {
+    return []
+  }
+}
+
 function running() {
+  if (target.killBy) return pidsOf(target).length > 0
   try {
     const out = execFileSync('tasklist', ['/FI', `IMAGENAME eq ${target.process}.exe`, '/NH'], { encoding: 'utf8' })
     return out.includes(`${target.process}.exe`)
@@ -58,7 +75,15 @@ function running() {
 }
 
 function quit() {
-  execFileSync('taskkill', ['/F', '/IM', `${target.process}.exe`], { stdio: 'ignore' })
+  if (!target.killBy) {
+    execFileSync('taskkill', ['/F', '/IM', `${target.process}.exe`], { stdio: 'ignore' })
+    return
+  }
+  const pids = pidsOf(target)
+  for (const pid of pids) {
+    try { execFileSync('taskkill', ['/F', '/PID', String(pid)], { stdio: 'ignore' }) } catch {}
+  }
+  console.log(`只结束了 ${target.name} 自己的 ${pids.length} 个进程（PID ${pids.join(',')}），没碰主程序。`)
 }
 
 if (await alive()) {

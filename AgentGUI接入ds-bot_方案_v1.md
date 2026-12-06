@@ -772,3 +772,29 @@ Croli（停在 `croli-app://app/login` 登录页）、quickwork（AWS Quick）�
 - 验证：`node test/orcaterm-test.mjs`（6 组断言，含「match 不能命中 dynamic-island 页」）、`node test/live-acp-orcaterm.mjs`（ACP 端到端回「Orca已接入」，上报 9 个模型全带「· 免费」）；直投 5.4 秒回「接入好」，DSH 列表该行显示图标 + 绿点「已登录」
 - 安全：它和别的 GUI 不同，是**运维执行型** Agent，会真的在终端里执行命令，默认权限模式「请求批准」。驱动只投递、只读答案，不代点批准；投递的指令写成不需要批准的任务（例：只回复几个字）
 
+
+## 23. 豆包工作 接入（2026-12-07）
+
+- 安装：`C:\Users\99342\AppData\Local\Doubao\Application`，Doubao 2.38.20，Electron（Chromium 147.0.7727.149）；app 目录下没有 app.asar，主程序与业务逻辑在 `app\Doubao.dll`（336MB）
+- **不能动主窗口**：豆包是用户日常在用、办公模式也跑在里面的主应用（这个 agent 本身就住在豆包里）。按进程名 taskkill 会连主窗口一起关掉，所以：
+  - 驱动用单独一份配置目录另起实例：`--remote-debugging-port=9236 --user-data-dir=C:\Users\99342\.dsh\agent-team\doubao-profile`
+  - 换 user-data-dir 就不吃单实例锁，多开实测可行；主窗口 18 个进程完全不受影响
+  - 实测两份实例同名共存，主窗口命令行里没有 `doubao-profile` 片段，`targets.killBy = 'doubao-profile'` 让 `gui-launch` 只挑着杀
+- 调试口：`remote-debugging-port` 在 exe/dll 里都在 Chromium 开关表里，无 `removeSwitch`，实测冷启动 6 秒内 `/json/version` 返回 `Chrome/147.0.7727.149`
+- 页面三条：`doubao-background/`、`doubao-launcher/chat?viewId=101`、`doubao-chat/chat`，`match` 只认 `doubao-chat/chat`
+- 必须带 `--disable-features=CalculateNativeWinOcclusion`（外加三条 `--disable-*background*`）：被别的窗口盖住时页面被判 hidden，Radix 的模型下拉不挂载内容，`el.click()` 也点不开；带了参数后页面恒为 visible
+- 界面：Tailwind + tiptap/ProseMirror。选择器：
+  - 输入 `.guidance-input-editor-wrapper .tiptap.ProseMirror`；发送 `button[aria-label="发送"]`（空内容禁用）
+  - 消息 `[data-testid="union_message"]`，角色 `[data-message-role]` = user / assistant；用户正文 `[data-testid="message_content"]`，助手正文 `[data-testid="message_text_content"]`（带 `data-streaming="true|false"`）
+  - 会话行 `a[class*="conversation-item"]`，选中态 `e2e-test-active`；新对话 `[class*="sidebar_nav_item"]` 里文案以「新对话」开头那个
+  - 模型 `[data-testid="chat_input_action_model"]`，菜单 `[role="menu"]` 里的 `[role="menuitem"]`
+  - 账号：左下角「Mine / 免费体验」
+- 三个坑：
+  1. 新配置首启弹「手机控制电脑」引导层（`fixed inset-0 bg-dbx-bg-mask` + dialog），遮罩盖住整页，所有坐标点击落空 → 点 dialog 右上角关掉（Esc 关不掉）
+  2. 侧栏类名是 `group/sidebar_nav_item`（带斜杠），`.sidebar_nav_item` 选不中，只能 `[class*="sidebar_nav_item"]`
+  3. Radix 每次打开会留一个 0 尺寸的空壳 `[role="menu"]`，取菜单项要挑有尺寸且有 menuitem 的那个
+- 模型 18 档（含「自动」）：自动 / 豆包 2.1 Lite 0.01x / 豆包 2.1 Pro 0.65x / DeepSeek V4.1 Flash 0.01x / GLM 5.4 0.80x / Qwen 4 Max 0.47x / Kimi K3.1 Pro 0.95x / Kimi K3.1 Pro 高速 1.44x / Kimi K3 1.48x / GLM 5.3 0.80x / GLM 5.3 Flash 0.08x / DeepSeek V4 Pro 0.46x / Qwen 3.8 Max 0.74x / Qwen 3.8 Flash 0.05x / MiniMax M4 0.38x / Step 5 0.38x / MiMo V2.6 Pro 0.07x / MiMo V2.6 Flash 0.03x
+  - 「自动」挂「小额免费」，按免费算；其余照抄倍率
+  - 「豆包 2.1 Pro」在免费体验账号上点了会弹套餐弹层、模型不切换，驱动关掉弹层并返回 false
+- 验证：`node test/doubao-test.mjs`（8 组断言，含「killBy 不能误杀主窗口」「match 不认 background 页」）、`node test/live-acp-doubao.mjs`（ACP 端到端回「豆包已接入」，上报 18 个模型带倍率）；直投 6.5 秒回「豆包工通」；DSH 列表该行显示豆包头像 + 绿点「Mine · 免费体验」
+- 登录：独立配置首次启动按设备自动登录，实测直接带上了账号；万一落到登录页，在那个独立窗口扫码一次，配置目录会记住

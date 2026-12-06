@@ -362,13 +362,31 @@ function stageM(text) {
 }
 
 /**
+ * 补丁 N：豆包工作（doubao）也归进「Agent GUI」两组
+ * 在 M 的基础上再放宽一层，已打过就跳过。
+ */
+function stageN(text) {
+  const OLD_NAME = '/workbuddy|agent gui|trae|qoder|zcode|妙手|stepcode|qwenwork|千问|loomy|raccoon|小浣熊|qianwengo|minimax|orca/i'
+  const NEW_NAME = OLD_NAME.slice(0, -2) + '|doubao/i'
+  const OLD_ROUTE = '/agent-workbuddy|agent-trae|agent-qoder|agent-zcode|agent-miaoshou|agent-stepcode|agent-trae-intl|agent-qwenwork|agent-loomy|agent-raccoon|agent-qianwengo|agent-minimax|agent-orca/'
+  const NEW_ROUTE = OLD_ROUTE.slice(0, -1) + '|agent-doubao/'
+  const GUESS_HEAD = 'probe.indexOf("orca") >= 0 ? "orca"'
+  const NEW_GUESS_HEAD = 'probe.indexOf("doubao") >= 0 ? "doubao" : probe.indexOf("orca") >= 0 ? "orca"'
+  const before = text
+  let next = text.split(OLD_NAME).join(NEW_NAME).split(OLD_ROUTE).join(NEW_ROUTE)
+  if (next.includes(GUESS_HEAD) && !next.includes('probe.indexOf("doubao")')) next = next.split(GUESS_HEAD).join(NEW_GUESS_HEAD)
+  if (next === before) return { text, applied: false, note: '已含豆包工作' }
+  return { text: next, applied: true }
+}
+
+/**
  * 补丁 H：本地 Agent 列表里，「Agent GUI」那几行用各份 GUI 自己的图标
  * 图标由 bin/build-icons.ps1 从各自安装目录抠出来，插件状态口开 /icon/<id>.png 提供。
  * 读不到就退回原来的首字母方块，不影响别的行为。
  */
 function stageH(text) {
   const NEW_HELPER = [
-    'var GUI_ICON_IDS = [["workbuddy-ai","workbuddy-ai"],["workbuddy","workbuddy"],["qwenwork","qwenwork"],["loomy","loomy"],["raccoon","raccoon"],["qianwengo","qianwengo"],["minimax","minimax"],["orca","orca"],["trae-intl","trae-intl"],["trae","trae"],["qoder","qoder"],["zcode","zcode"],["miaoshou","miaoshou"],["stepcode","stepcode"]];',
+    'var GUI_ICON_IDS = [["workbuddy-ai","workbuddy-ai"],["workbuddy","workbuddy"],["qwenwork","qwenwork"],["loomy","loomy"],["raccoon","raccoon"],["qianwengo","qianwengo"],["minimax","minimax"],["orca","orca"],["doubao","doubao"],["trae-intl","trae-intl"],["trae","trae"],["qoder","qoder"],["zcode","zcode"],["miaoshou","miaoshou"],["stepcode","stepcode"]];',
     'var __guiIconSrc = {};',
     'function __guiIconId(route) {',
     '  var probe = String(route || "").replace("local-acp:", "");',
@@ -426,6 +444,7 @@ function stageH(text) {
     if (!fixed.includes('"qianwengo","qianwengo"')) fixed = fixed.replace(/(\["raccoon","raccoon"\],)/, '$1["qianwengo","qianwengo"],')
     if (!fixed.includes('"minimax","minimax"')) fixed = fixed.replace(/(\["qianwengo","qianwengo"\],)/, '$1["minimax","minimax"],')
     if (!fixed.includes('"orca","orca"')) fixed = fixed.replace(/(\["minimax","minimax"\],)/, '$1["orca","orca"],')
+    if (!fixed.includes('"doubao","doubao"')) fixed = fixed.replace(/(\["orca","orca"\],)/, '$1["doubao","doubao"],')
     const changed = fixed !== text
     return { text: fixed, applied: changed, note: changed ? '补上缓存声明 / 新 GUI 图标 id' : '已有 __guiIconId' }
   }
@@ -464,7 +483,8 @@ if (dryRun) {
   const k = stageK(j.text)
   const l = stageL(k.text)
   const m = stageM(l.text)
-  const h = stageH(m.text)
+  const n = stageN(m.text)
+  const h = stageH(n.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
   process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
@@ -477,12 +497,13 @@ if (dryRun) {
   process.stdout.write(`补丁 K（千问 GO 归组）：${k.error ?? (k.applied ? '会改' : k.note)}\n`)
   process.stdout.write(`补丁 L（MiniMax Code 归组）：${l.error ?? (l.applied ? '会改' : l.note)}\n`)
   process.stdout.write(`补丁 M（OrcaTerm 归组）：${m.error ?? (m.applied ? '会改' : m.note)}\n`)
+  process.stdout.write(`补丁 N（豆包工作归组）：${n.error ?? (n.applied ? '会改' : n.note)}\n`)
   process.stdout.write(`补丁 H（GUI 图标）：${h.error ?? (h.applied ? '会改' : h.note)}\n`)
   process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['H（GUI 图标）', stageH]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['H（GUI 图标）', stageH]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)

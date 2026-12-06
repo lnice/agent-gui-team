@@ -232,6 +232,32 @@ export const GUI_TARGETS = {
     env: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9235' },
     args: [],
   },
+
+  // 豆包工作（Doubao 2.38.20，Chromium 147，Electron）。
+  // 它和别的不一样：这是用户日常在用、而且办公模式就跑在里面的主应用，
+  // 所以不共用主窗口 —— 单独给一份配置目录另起一个实例（多开是允许的），
+  // 驱动只连这个实例。killBy 用来只杀这份实例，绝不按进程名全杀（会连主窗口一起关掉）。
+  doubao: {
+    id: 'doubao',
+    name: '豆包工作',
+    port: 9236,
+    // 同一个实例里有 background / launcher / login 三个页，只认聊天页
+    match: ['doubao-chat/chat'],
+    exe: 'C:\\Users\\99342\\AppData\\Local\\Doubao\\Application\\Doubao.exe',
+    process: 'Doubao',
+    driver: 'doubao-chat',
+    profileDir: 'C:\\Users\\99342\\.dsh\\agent-team\\doubao-profile',
+    args: [
+      '--user-data-dir=C:\\Users\\99342\\.dsh\\agent-team\\doubao-profile',
+      // 被别的窗口盖住时 Chromium 会把页面判成 hidden，Radix 的模型下拉就不挂载内容
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+    // 杀进程时只认命令行里带这个片段的
+    killBy: 'doubao-profile',
+  },
 }
 
 export const TARGET_IDS = Object.keys(GUI_TARGETS)

@@ -134,8 +134,7 @@ export function displayNameOf(model = {}) {
     { name: 'M3', note: '', price: '' },
   ],
   // OrcaTerm Agent：9 款全部挂「限时免费」（因此都按免费算）
-  orca: [
-    { name: 'Hy4', note: '限时免费 新', price: '0.00x' },
+  orca: [    { name: 'Hy4', note: '限时免费 新', price: '0.00x' },
     { name: 'Hy4-flash', note: '限时免费 新', price: '0.00x' },
     { name: 'Kimi-K3', note: '限时免费', price: '0.00x' },
     { name: 'GLM-5.3-Flash', note: '限时免费', price: '0.00x' },
@@ -144,6 +143,28 @@ export function displayNameOf(model = {}) {
     { name: 'DeepSeek-V4.1-Flash', note: '限时免费 新', price: '0.00x' },
     { name: 'DeepSeek-V4-Flash', note: '限时免费 即将下线', price: '0.00x' },
     { name: 'Deepseek-V4-Pro', note: '限时免费', price: '0.00x' },
+  ],
+  // 豆包工作：界面上 18 档（含「自动」）。倍率就是菜单里写的那个；
+  // 「自动」挂「小额免费」，其余按标价，免费体验账号用不了 0.65x 的 豆包 2.1 Pro
+  doubao: [
+    { name: '自动', note: '小额免费', price: '0.00x' },
+    { name: '豆包 2.1 Lite', note: '限时优惠', price: '0.01x' },
+    { name: '豆包 2.1 Pro', note: '', price: '0.65x' },
+    { name: 'DeepSeek V4.1 Flash', note: '限时优惠', price: '0.01x' },
+    { name: 'GLM 5.4', note: '新上线', price: '0.80x' },
+    { name: 'Qwen 4 Max', note: '新上线', price: '0.47x' },
+    { name: 'Kimi K3.1 Pro', note: '', price: '0.95x' },
+    { name: 'Kimi K3.1 Pro 高速', note: '', price: '1.44x' },
+    { name: 'Kimi K3', note: '', price: '1.48x' },
+    { name: 'GLM 5.3', note: '', price: '0.80x' },
+    { name: 'GLM 5.3 Flash', note: '', price: '0.08x' },
+    { name: 'DeepSeek V4 Pro', note: '', price: '0.46x' },
+    { name: 'Qwen 3.8 Max', note: '', price: '0.74x' },
+    { name: 'Qwen 3.8 Flash', note: '', price: '0.05x' },
+    { name: 'MiniMax M4', note: '', price: '0.38x' },
+    { name: 'Step 5', note: '', price: '0.38x' },
+    { name: 'MiMo V2.6 Pro', note: '', price: '0.07x' },
+    { name: 'MiMo V2.6 Flash', note: '', price: '0.03x' },
   ],
 }
 
