@@ -14,6 +14,7 @@
  */
 import { buildChatPrompt, systemTextOf, userTextOf } from './gui-sessions.js'
 import { GUI_TARGETS } from '../drivers/targets.js'
+import { displayNameOf } from '../drivers/model-catalog.js'
 
 export const ROUTE = 'agent-gui'
 export const MODEL = 'workbuddy'
@@ -173,7 +174,7 @@ export function createGuiAdapter({ chat, chats, targets, models, sessions, log =
         ...fineModels.map(m => ({
           provider: ROUTE,
           id: m.id,
-          name: `${m.name} · ${nameOf(m.target)}`,
+          name: `${displayNameOf(m)} · ${nameOf(m.target)}`,
           description: m.description ? `${m.description}（${nameOf(m.target)}）` : `指定 ${nameOf(m.target)} 用「${m.model}」作答`,
           inputModalities: ['text'],
         })),
@@ -187,7 +188,7 @@ export function createGuiAdapter({ chat, chats, targets, models, sessions, log =
       return {
         provider: route || ROUTE,
         id,
-        name: hit ? `${hit.name} · ${nameOf(hit.target)}` : `${nameOf(id)}（Agent GUI）`,
+        name: hit ? `${displayNameOf(hit)} · ${nameOf(hit.target)}` : `${nameOf(id)}（Agent GUI）`,
         inputModalities: ['text'],
         // GUI 不报窗口；给保守值，让上下文视图和压缩策略有据可依
         context: { contextWindow: 32_000 },

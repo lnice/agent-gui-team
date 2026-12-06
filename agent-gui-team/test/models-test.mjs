@@ -4,7 +4,7 @@
  *   node test/models-test.mjs
  */
 import assert from 'node:assert/strict'
-import { slugify, expandModels, FALLBACK_MODELS } from '../src/drivers/model-catalog.js'
+import { slugify, expandModels, FALLBACK_MODELS, priceLabelOf, isFreeModel, displayNameOf } from '../src/drivers/model-catalog.js'
 import { createGuiAdapter, ROUTE } from '../src/llm/adapter.js'
 
 // 1. id 片段
@@ -27,8 +27,22 @@ assert.deepEqual(traeIds, ['trae/deepseek-v4.1-flash', 'trae/kuka-t'])
 const wbIds = list.filter(m => m.target === 'workbuddy').map(m => m.id)
 assert.equal(wbIds.length, FALLBACK_MODELS.workbuddy.length, '没缓存就退回兜底清单')
 assert.deepEqual(list.find(m => m.id === 'trae/kuka-t'), {
-  id: 'trae/kuka-t', target: 'trae', model: 'Kuka-T', name: 'Kuka-T', price: '0.00x', note: '限时免费', description: '限时免费 0.00x',
+  id: 'trae/kuka-t', target: 'trae', model: 'Kuka-T', name: 'Kuka-T', label: 'Kuka-T · 免费',
+  price: '0.00x', free: true, note: '限时免费', description: '限时免费 · 倍率 免费',
 })
+
+// 2b. 倍率文案：免费统一写「免费」，其余照抄；名字里带倍率
+assert.equal(priceLabelOf({ price: '0.06x' }), '0.06x')
+assert.equal(priceLabelOf({ price: '0.00x' }), '免费')
+assert.equal(priceLabelOf({ price: '0x' }), '免费')
+assert.equal(priceLabelOf({ price: '', note: 'Free now' }), '免费')
+assert.equal(priceLabelOf({ price: '1.33x' }), '1.33x')
+assert.equal(priceLabelOf({}), '')
+assert.equal(isFreeModel({ price: '0.00x' }), true)
+assert.equal(isFreeModel({ price: '0.06x' }), false)
+assert.equal(displayNameOf({ name: 'DeepSeek-V4.1-Flash', price: '0.06x' }), 'DeepSeek-V4.1-Flash · 0.06x')
+assert.equal(displayNameOf({ name: 'Kuka-T', price: '0.00x' }), 'Kuka-T · 免费')
+assert.equal(displayNameOf({ name: 'GLM-5.4', price: '' }), 'GLM-5.4')
 
 // 3. 重名要加后缀，不能覆盖
 const dup = expandModels(['trae'], { targets: { trae: { models: [{ name: 'X' }, { name: 'X' }] } } })
@@ -55,12 +69,12 @@ const adapter = createGuiAdapter({
 const models = await adapter.listModels(ROUTE)
 const pick = models.find(m => m.id === 'trae/kuka-t')
 assert.ok(pick, '细分模型要在清单里')
-assert.equal(pick.name, 'Kuka-T · Trae CN')
+assert.equal(pick.name, 'Kuka-T · 免费 · Trae CN')
 assert.equal(models.length, 2 + expandModels(['trae', 'workbuddy'], cache).length)
 
 const resolved = await adapter.resolveModel(ROUTE, 'trae/kuka-t')
 assert.equal(resolved.target, 'trae')
-assert.equal(resolved.name, 'Kuka-T · Trae CN')
+assert.equal(resolved.name, 'Kuka-T · 免费 · Trae CN')
 
 const collect = async model => {
   const out = []

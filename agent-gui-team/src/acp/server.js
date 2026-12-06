@@ -81,7 +81,7 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     if (!text) return { stopReason: 'end_turn' }
 
     // Bot 详情里选了具体模型就先切过去（每轮核对：已经是它就不动）
-    const wantName = entry.modelId ? models.find(m => m.modelId === entry.modelId)?.name : ''
+    const wantName = entry.modelId ? guiNameOf(models.find(m => m.modelId === entry.modelId)) : ''
     if (wantName && typeof chat.ensureModel === 'function') {
       const ok = await chat.ensureModel(wantName).catch(error => { log(`切模型失败：${error?.message ?? error}`); return false })
       if (!ok) log(`切不到「${wantName}」，按 GUI 当前模型继续`)
@@ -117,13 +117,19 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     ? { currentModelId: currentModelId || models[0].modelId, availableModels: models }
     : [])
 
+  // name 是给人看的（可能带倍率），model 才是 GUI 里的原名
+  const guiNameOf = m => m?.model ?? m?.name ?? ''
+
   async function currentModelIdSafe() {
     try {
       // 读 GUI 实况要过 CDP，慢的时候别把 session/new 拖黄（ds-bot 的探测有超时）
       const now = readCurrentModel
         ? await Promise.race([readCurrentModel(), new Promise(r => setTimeout(() => r(''), 3000))])
         : ''
-      const hit = models.find(m => m.name && now && (now === m.name || now.startsWith(`${m.name} `) || now.includes(m.name)))
+      const hit = models.find(m => {
+        const raw = guiNameOf(m)
+        return raw && now && (now === raw || now.startsWith(`${raw} `) || now.includes(raw))
+      })
       return hit?.modelId ?? models[0]?.modelId
     } catch {
       return models[0]?.modelId

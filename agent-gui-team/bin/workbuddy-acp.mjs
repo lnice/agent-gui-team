@@ -17,7 +17,7 @@ import { createSessionMap } from '../src/llm/gui-sessions.js'
 import { createChatFor } from '../src/drivers/chat-factory.js'
 import { resolveTarget } from '../src/drivers/targets.js'
 import { resolveRoot } from '../src/core/paths.js'
-import { readModelCache, expandModels } from '../src/drivers/model-catalog.js'
+import { readModelCache, expandModels, displayNameOf } from '../src/drivers/model-catalog.js'
 
 const argv = process.argv.slice(2)
 const argOf = (name, fallback) => {
@@ -53,7 +53,10 @@ log(`ACP 就绪（${target.name}@${port}），会话映射：${root}`)
 const catalog = expandModels([target.id], readModelCache(root))
 const acpModels = catalog.map(m => ({
   modelId: m.id.slice(`${target.id}/`.length),
-  name: m.name,
+  // 名字带倍率（免费写「免费」），GUI 里的原名放 model 字段给切换/核对用
+  name: displayNameOf(m),
+  model: m.model,
+  free: m.free || undefined,
   description: m.description || undefined,
 }))
 log(`上报模型 ${acpModels.length} 个：${acpModels.slice(0, 4).map(m => m.name).join('、')}${acpModels.length > 4 ? '…' : ''}`)

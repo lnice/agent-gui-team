@@ -443,13 +443,26 @@ Trae 是整行 innerText 拼在一起，得按"最后一个 `\d.x` 是价格"拆
 | GUI 内部模型 | `DeepSeek-V4.1-Flash · Trae CN`、`Hy4 flash · WorkBuddy` | 指名道姓用这款；每轮投递前核对，不一致就先切 |
 
 清单来源：`$DSH_HOME/agent-team/gui-models.json`，由
-
 ```powershell
 node bin/refresh-models.mjs            # 三份都刷（会点开各 GUI 的模型下拉，只读不选）
 node bin/refresh-models.mjs --gui trae
 ```
 
 生成；没缓存时退回 `src/drivers/model-catalog.js` 里的兜底清单。刷完重启 DSH 生效。
+
+**名字里带倍率**：`displayNameOf()` 统一拼成 `模型名 · 0.06x`，免费（价格 0x / 0.00x，或备注写着
+「免费 / Free」）一律写 `模型名 · 免费`。所以模型选择器里看到的是
+`DeepSeek-V4.1-Flash · 0.06x · Trae CN`、`Kuka-T · 免费 · Trae CN` 这种形式。
+
+绿色字体靠一次 UI 补丁（ds-bot 的模型列表是纯文本渲染，没有插件点）：
+
+```powershell
+node bin/patch-dsbot-ui.mjs --print   # 看会改什么
+node bin/patch-dsbot-ui.mjs           # 打补丁（分组 + 倍率上色，幂等）
+```
+
+补丁 B 在模型行里把 `· 倍率` 那一段拆出来单独上色：**「免费」= 绿色（#16a34a、加粗）**，其它倍率用浅灰。
+ds-bot 升级会覆盖 `client.js`，升级后重跑一次就好；`--revert` 用最近的备份还原。
 
 **每轮投递前都会核对一次**（用户选的）：`adapter.run()` 里先 `chat.ensureModel(要的模型)`，
 已经是它就直接过（`currentModel()` 只读触发按钮上的字，不点面板），不是才点下拉切。

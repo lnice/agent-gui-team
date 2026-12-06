@@ -23,8 +23,26 @@ export function slugify(name) {
     .replace(/^-|-$/g, '')
 }
 
-/** 内置兜底：缓存没读到时的最小可用集（真机上都是这几款） */
-export const FALLBACK_MODELS = {
+/** 免费判定：价格 0x/0.00x，或备注里写了"免费 / Free" */
+export function isFreeModel({ price, note } = {}) {
+  const p = String(price ?? '').trim().toLowerCase()
+  if (p === '') return /免费|free/i.test(String(note ?? ''))
+  return /^0(\.0+)?x?$/.test(p) || /免费|free/i.test(p)
+}
+
+/** 倍率文案：免费统一写「免费」，其余照抄（0.06x） */
+export function priceLabelOf(model = {}) {
+  if (isFreeModel(model)) return '免费'
+  return String(model.price ?? '').trim()
+}
+
+/** 界面上显示的名字：模型名 · 0.06x / 模型名 · 免费（没倍率就只留名字） */
+export function displayNameOf(model = {}) {
+  const price = priceLabelOf(model)
+  return price ? `${model.name} · ${price}` : String(model.name ?? '')
+}
+
+/** 内置兜底：缓存没读到时的最小可用集（真机上都是这几款） */export const FALLBACK_MODELS = {
   workbuddy: [
     { name: '快速', note: '', price: '0.15x' },
     { name: '均衡', note: '', price: '0.50x' },
@@ -100,9 +118,11 @@ export function expandModels(targetIds, cache, { log = () => {} } = {}) {
         target: targetId,
         model: m.name,
         name: m.name,
+        label: displayNameOf(m),
         price: m.price || '',
+        free: isFreeModel(m),
         note: m.note || '',
-        description: [m.note, m.price].filter(Boolean).join(' '),
+        description: [m.note, priceLabelOf(m) && `倍率 ${priceLabelOf(m)}`].filter(Boolean).join(' · '),
       })
     }
   }
