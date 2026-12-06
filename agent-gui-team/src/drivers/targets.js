@@ -215,6 +215,23 @@ export const GUI_TARGETS = {
       '--disable-features=CalculateNativeWinOcclusion',
     ],
   },
+
+  // OrcaTerm（腾讯云终端）：Tauri + WebView2（Edge 158），不是 Electron。
+  // 它的调试口只能靠环境变量开：WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9235，
+  // 所以这里带 env，gui-launch 会把它塞进子进程环境；命令行参数对它没用。
+  // AI 面板是「OrcaTerm Agent」（运维执行型，默认「请求批准」）。
+  orca: {
+    id: 'orca',
+    name: 'OrcaTerm',
+    port: 9235,
+    // 同一调试口下还有 dynamic-island.html 那个悬浮窗页面，必须只认根页（url 以 / 结尾）
+    match: [/tauri\.localhost\/$/i],
+    exe: 'C:\\Users\\99342\\AppData\\Local\\OrcaTerm\\OrcaTerm.exe',
+    process: 'OrcaTerm',
+    driver: 'orcaterm-chat',
+    env: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9235' },
+    args: [],
+  },
 }
 
 export const TARGET_IDS = Object.keys(GUI_TARGETS)

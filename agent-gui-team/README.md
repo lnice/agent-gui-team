@@ -552,7 +552,7 @@ node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe
 
 
 
-## 目前接进来的 13 份 GUI（2026-12-06）
+## 目前接进来的 14 份 GUI（2026-12-06）
 
 | id | 名称 | 端口 | 启动 |
 | --- | --- | --- | --- |
@@ -569,8 +569,9 @@ node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe
 | `raccoon` | 商汤小浣熊 | 9232 | `--gui raccoon` |
 | `qianwengo` | 千问 GO | 9233 | `--gui qianwengo` |
 | `minimax` | MiniMax Code | 9234 | `--gui minimax` |
+| `orca` | OrcaTerm（腾讯云终端） | 9235 | `--gui orca`（调试口靠 `env`，见下） |
 
-加第 14 份要同时改五处，漏一处就会出问题：
+加第 15 份要同时改五处，漏一处就会出问题：
 
 1. `src/drivers/targets.js` 加 target（端口、match、进程名、exe、驱动名、启动参数）；
 2. `src/drivers/chat-factory.js` 注册驱动；
@@ -582,3 +583,20 @@ node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe
 
 ACP 两个入口已经改成通用名：`bin/agent-gui.cmd`（壳，参数 `--gui <id>`）和 `bin/agent-acp.mjs`（服务端）。
 改名后 `state.json` 里的老条目要跟 installer 重跑一次刷新 `command` 字段。
+
+### OrcaTerm 这种 Tauri + WebView2 的 GUI
+
+它不是 Electron，命令行给 `--remote-debugging-port` 完全无效（扫 exe 里 0 处 `remote-debugging`），
+调试口只能靠进程环境变量开，所以 `targets.js` 的这条多了个 `env` 字段，由 `bin/gui-launch.mjs` 透传：
+
+```js
+env: { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9235' }
+```
+
+手工启动等价于：设好这个环境变量再双击 `OrcaTerm.exe`。已经开着的实例改不了端口，必须先 `taskkill OrcaTerm.exe` 再冷启动。
+
+同一个 9235 口下还挂着一个 `dynamic-island.html` 悬浮窗页面，它的 URL 也含 `tauri.localhost/`，
+所以 `match` 写成了正则 `/tauri\.localhost\/$/`，只认根页，`test/orcaterm-test.mjs` 里有这条断言。
+
+OrcaTerm Agent 是**运维执行型** Agent（会真的敲终端命令，默认权限「请求批准」），
+驱动只负责投递和读答案，不会替它点批准；投递指令最好写成不需要批准的任务。

@@ -495,13 +495,13 @@ ds-bot 的「本地 Agent」列表本来给每一行画首字母方块（`AgentL
 
 ## §3.17 进入第 12 份之后的接线清单
 
-- `src/drivers/targets.js`：12 条 `GUI_TARGETS`（端口 9222–9233）
-- `cordis.patch.yml` 的 `targets` 必须同步加 id，**漏了状态口就只有 11 份**（本轮实际踩到：DSH 起来后 `/status` 只报 11 个）
-- `src/drivers/model-catalog.js` `FALLBACK_MODELS`：12 组兜底
-- `bin/install-dsbot-agent.mjs`：`ENTRIES` 12 条（按 `--gui` 认条目，幂等）
-- `bin/patch-dsbot-ui.mjs`：stage A–K；K 段管 `qianwengo` 归组，H 段管图标 id
-- `bin/build-icons.ps1`：跑一遍才出 `icons/qianwengo.png`
-- 顺序：杀 DSH → 打补丁 → `install-dsbot-agent.mjs` → 起 DSH，状态口应报 12 个 target
+- `src/drivers/targets.js`：现 **14 条** `GUI_TARGETS`（端口 9222–9235；`orca` 带 `env`）
+- `cordis.patch.yml` 的 `targets` 必须同步加 id，**漏了状态口就只有少一份**（本轮实际踩到：DSH 起来后 `/status` 只报 11 个）
+- `src/drivers/model-catalog.js` `FALLBACK_MODELS`：14 组兜底
+- `bin/install-dsbot-agent.mjs`：`ENTRIES` 14 条（按 `--gui` 认条目，幂等）
+- `bin/patch-dsbot-ui.mjs`：stage A–M；M 段管 `orca` 归组，H 段管图标 id
+- `bin/build-icons.ps1`：跑一遍才出 `icons/<id>.png`
+- 顺序：杀 DSH → 打补丁 → `install-dsbot-agent.mjs` → 起 DSH，状态口应报 14 个 target
 
 ### MiniMax Code（第 13 份，9234）
 - 安装 `C:\Users\99342\AppData\Local\Programs\MiniMax Code`，Electron + Chromium 148，asar 没删调试开关，冷启动带调试口就能连
@@ -511,3 +511,12 @@ ds-bot 的「本地 Agent」列表本来给每一行画首字母方块（`AgentL
 - 模型菜单两级：模型键 → 卡片 → 卡片头部展开模型组；三款 M4 / M3.1-Flash / M3，无倍率
 - 坑：卡片开着再点模型键会关掉（看 `aria-expanded`）；`M3` 是 `M3.1-Flash` 前缀，切换模型要精确比
 - 图标取安装目录的 `uninstallerIcon.ico`
+
+### OrcaTerm（第 14 份，9235）
+- 安装 `C:\Users\99342\AppData\Local\OrcaTerm`，Tauri（Rust）+ WebView2，**不是 Electron**，没有 app.asar；版本 1.6.13
+- 命令行 `--remote-debugging-port` 对它无效（exe 里 `remote-debugging` 零命中），只能靠进程环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9235`；`targets.js` 的 `orca` 因此多了 `env` 字段，`bin/gui-launch.mjs` 已支持透传
+- 页面两条：主窗口 `http://tauri.localhost/` 和 `dynamic-island.html` 悬浮窗；后者 URL 也含 `tauri.localhost/`，`match` 写成正则 `/tauri\.localhost\/$/` 只认根页
+- 驱动面板是右侧「OrcaTerm Agent」：Slate 输入框、`button.chat-ui-sender-btn-send`、`.agent-msg--assistant`、状态 `.orcaterm-task-execution-status__label`；模型 9 款全挂「限时免费」
+- 坑：① Escape 会关掉整个 Agent 面板；② 左栏被起始页遮罩盖住，坐标点击无效，必须 `el.click()`；③ 正文加载比选中态慢一拍
+- 它是运维执行型 Agent（会真敲命令，默认「请求批准」），驱动只投递与读答案、不代点批准
+- 图标只能从 `OrcaTerm.exe` 里抽

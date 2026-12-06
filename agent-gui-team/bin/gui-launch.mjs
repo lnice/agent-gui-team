@@ -76,8 +76,12 @@ if (running()) {
   await sleep(2500)
 }
 
-console.log(`启动 ${target.exe} ${[...debugArgs(target), ...(target.args ?? [])].join(' ')}`)
-spawn(target.exe, [...debugArgs(target), ...(target.args ?? [])], { detached: true, stdio: 'ignore' }).unref()
+console.log(`启动 ${target.exe} ${[...debugArgs(target), ...(target.args ?? [])].join(' ')}${target.env ? `（env ${Object.keys(target.env).join(',')}）` : ''}`)
+spawn(target.exe, [...debugArgs(target), ...(target.args ?? [])], {
+  detached: true,
+  stdio: 'ignore',
+  env: { ...process.env, ...(target.env ?? {}) },
+}).unref()
 
 for (let i = 0; i < 60; i += 1) {
   await sleep(1000)

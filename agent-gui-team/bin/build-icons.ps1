@@ -31,6 +31,8 @@ $targets = @(
   @{ id = 'raccoon';     exe = 'C:\Program Files\@raccoonoffice-desktop\商汤小浣熊.exe'; ico = @('C:\Program Files\@raccoonoffice-desktop\uninstallerIcon.ico'); png = @('C:\Program Files\@raccoonoffice-desktop\resources\assets\icon.png') }
   @{ id = 'qianwengo';   exe = 'C:\Program Files\QianwenApp\qianwen.exe'; ico = @('C:\Program Files\QianwenApp\5.4.0.318\qianwen.ico'); png = @() }
   @{ id = 'minimax';   exe = 'C:\Users\99342\AppData\Local\Programs\MiniMax Code\MiniMax Code.exe'; ico = @('C:\Users\99342\AppData\Local\Programs\MiniMax Code\uninstallerIcon.ico'); png = @() }
+  # OrcaTerm 安装目录里只有 exe，没有 png/ico，只能从 exe 抽
+  @{ id = 'orca';      exe = 'C:\Users\99342\AppData\Local\OrcaTerm\OrcaTerm.exe'; png = @() }
 )
 
 function Convert-ToPng {

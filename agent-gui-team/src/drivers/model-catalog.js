@@ -133,6 +133,18 @@ export function displayNameOf(model = {}) {
     { name: 'M3.1-Flash', note: '', price: '' },
     { name: 'M3', note: '', price: '' },
   ],
+  // OrcaTerm Agent：9 款全部挂「限时免费」（因此都按免费算）
+  orca: [
+    { name: 'Hy4', note: '限时免费 新', price: '0.00x' },
+    { name: 'Hy4-flash', note: '限时免费 新', price: '0.00x' },
+    { name: 'Kimi-K3', note: '限时免费', price: '0.00x' },
+    { name: 'GLM-5.3-Flash', note: '限时免费', price: '0.00x' },
+    { name: 'GLM-5.3', note: '限时免费', price: '0.00x' },
+    { name: 'GLM-5.2', note: '限时免费 即将下线', price: '0.00x' },
+    { name: 'DeepSeek-V4.1-Flash', note: '限时免费 新', price: '0.00x' },
+    { name: 'DeepSeek-V4-Flash', note: '限时免费 即将下线', price: '0.00x' },
+    { name: 'Deepseek-V4-Pro', note: '限时免费', price: '0.00x' },
+  ],
 }
 
 export const cachePathOf = root => path.join(root, 'gui-models.json')

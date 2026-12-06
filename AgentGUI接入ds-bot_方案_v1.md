@@ -754,3 +754,21 @@ Croli（停在 `croli-app://app/login` 登录页）、quickwork（AWS Quick）�
 - 两个坑：① 模型卡片开着时再点触发器是「关掉」，所以先用 `aria-expanded` 判断状态；② `M3` 是 `M3.1-Flash` 的前缀，`ensureModel` 不能 `includes`，要精确比
 - 接线：`GUI_TARGETS` 第 13 条、`chat-factory` 注册 `minimax-chat`、兜底模型 3 条、`cordis.patch.yml` targets 加 `minimax`、`ENTRIES` 13 条、界面补丁 L（`minimax` 归组）、图标取 `uninstallerIcon.ico`
 - 验证：`node test/minimax-test.mjs`（6 组断言）、`node test/live-acp-minimax.mjs`（ACP 端到端回「MiniMax已接入」，上报 3 个模型）；直投 5.8 秒回「MiniMax已通」
+
+## 22. OrcaTerm 接入（2026-12-06）
+
+- 安装：`C:\Users\99342\AppData\Local\OrcaTerm`，只有 `OrcaTerm.exe`（39MB）、`uninstall.exe` 和 `_up_\assets\powershell\powershell-integration.ps1`，**没有 app.asar**；版本 1.6.13，产品名 `orcaterm-desktop`
+- 技术栈不是 Electron：exe 里命中 `tauri` 283 处、`WebView2` 15 处、`wry` 24 处、`remote-debugging` **0 处** → 命令行传 `--remote-debugging-port` 无效
+- 唯一开法：进程环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9235`。已开的实例改不了，必须先 `taskkill OrcaTerm.exe` 再冷启动；实测 t+2s `/json/version` 就返回 `Edg/158.0.4370.61`，通信协议与 Chrome 一样
+- `/json/list` 里有两条 page：主窗口「腾讯云 OrcaTerm」`http://tauri.localhost/`，还有 `dynamic-island.html`（灵动岛悬浮窗）。后者的 URL 也含 `tauri.localhost/`，`match` 必须写成正则 `/tauri\.localhost\/$/`，否则会连到悬浮窗页上（`read` 全空）
+- 要驱动的是右侧「OrcaTerm Agent」面板（点右上角「OrcaTerm AI」或起始页 `li.orcaterm-start-page__item` 打开）：输入 `.chat-ui-sender [data-slate-editor="true"]`（Slate）、发送 `button.chat-ui-sender-btn-send`（空内容挂 `is-disabled`）、用户 `.orcaterm-user-prompt__text`、助手 `.agent-msg--assistant`（正文 `.agent-msg__bubble .chat-streaming-markdown`）、状态 `.orcaterm-task-execution-status__label`（「深度思考中…」→「任务已完成」）
+- 会话：行 `.orcaterm-conversation-item`、标题 `.orcaterm-conversation-item__title`、选中类 `agent-menu-item--active`、新会话 `.orcaterm-left-pane__new-chat`
+- 模型：标签 `.orcaterm-model-selector__trigger-label`，触发器 `.orcaterm-model-selector__trigger`，下拉项 `.orcaterm-model-switcher__item`（免费徽标 `.orcaterm-model-switcher__tag.is-free` 文案「限时免费」）。实测 9 款：Hy4 / Hy4-flash / Kimi-K3 / GLM-5.3-Flash / GLM-5.3 / GLM-5.2 / DeepSeek-V4.1-Flash / DeepSeek-V4-Flash / Deepseek-V4-Pro，**全部挂「限时免费」**，部分带「新」「即将下线」；另有「添加模型」
+- 三个坑：
+  1. **Escape 会关掉整个 Agent 面板**（不是收下拉）→ `closeModelMenu` 只能再点一次触发器
+  2. 左侧连接管理/会话栏被起始页遮罩盖着，`Input.dispatchMouseEvent` 按坐标点会打在遮罩上（`elementFromPoint` 返回 `orcaterm-start-page`）→ 新会话、切会话一律走 `el.click()`
+  3. 会话正文加载比选中态慢一拍 → `openConversation` 确认选中后再等 1 秒
+- 接线：`GUI_TARGETS` 第 14 条（带 `env` 字段，`bin/gui-launch.mjs` 透传）、`chat-factory` 注册 `orcaterm-chat`、兜底模型 9 条（全按免费算）、`cordis.patch.yml` targets 加 `orca`、`ENTRIES` 14 条、界面补丁 M（`orca` 归组）、图标从 `OrcaTerm.exe` 抽（安装目录里没有 png/ico）
+- 验证：`node test/orcaterm-test.mjs`（6 组断言，含「match 不能命中 dynamic-island 页」）、`node test/live-acp-orcaterm.mjs`（ACP 端到端回「Orca已接入」，上报 9 个模型全带「· 免费」）；直投 5.4 秒回「接入好」，DSH 列表该行显示图标 + 绿点「已登录」
+- 安全：它和别的 GUI 不同，是**运维执行型** Agent，会真的在终端里执行命令，默认权限模式「请求批准」。驱动只投递、只读答案，不代点批准；投递的指令写成不需要批准的任务（例：只回复几个字）
+

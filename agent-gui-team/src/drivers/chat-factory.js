@@ -16,6 +16,7 @@ import { createLoomyChat } from './loomy-chat.js'
 import { createRaccoonChat } from './raccoon-chat.js'
 import { createQianwengoChat } from './qianwengo-chat.js'
 import { createMinimaxChat } from './minimax-chat.js'
+import { createOrcatermChat } from './orcaterm-chat.js'
 import { resolveTarget } from './targets.js'
 
 /** driverOptions.sel 现在只服务 Trae 系：'solo' = 国际版 Solo 页那套 */
@@ -35,6 +36,7 @@ const FACTORY = {
   'raccoon-chat': createRaccoonChat,
   'qianwengo-chat': createQianwengoChat,
   'minimax-chat': createMinimaxChat,
+  'orcaterm-chat': createOrcatermChat,
 }
 
 export function createChatFor(targetId, options = {}) {
