@@ -305,7 +305,7 @@ ds-bot 给它某个 Bot 选上这个模型，那个 Bot 的回复就由 GUI 产�
 上一版只解决"模型选择器里能选到 WorkBuddy"。ds-bot 的「创建 Bot › 本地 Agent」是另一套：
 只认自己的引擎 + 用户加的 **ACP 兼容 CLI**。所以补了一层 ACP 服务端。
 
-- `bin/workbuddy-gui.cmd`（纯 ASCII；写死 `C:\Program Files\nodejs\node.exe`，因为 ds-bot 用干净环境起 CLI）
+- `bin/agent-gui.cmd`（纯 ASCII；写死 `C:\Program Files\nodejs\node.exe`，因为 ds-bot 用干净环境起 CLI）
 - `bin/workbuddy-acp.mjs`（确认窗口在 → 接 stdio）
 - `src/acp/server.js`（`initialize` / `session/new` / `session/load` / `session/prompt` / `session/cancel`）
 - `bin/install-dsbot-agent.mjs`（写 `~/.dsh/bot/state.json` 的 `localAgents.custom[]`；要求 DSH 已退出；

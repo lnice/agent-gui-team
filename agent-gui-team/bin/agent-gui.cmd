@@ -1,10 +1,10 @@
 @echo off
 rem Plain ASCII only: cmd.exe misreads UTF-8 comments on a Chinese code page.
 rem
-rem Add this as a custom local agent in DS Bot:
-rem   Name:    WorkBuddy GUI
-rem   Command: C:\Enter\dsh-plugins\agent-gui-team\bin\workbuddy-gui.cmd
-rem   Args:    (empty)
+rem ACP entry shared by every GUI registered as a DS Bot local agent:
+rem   Command: C:\Enter\dsh-plugins\agent-gui-team\bin\agent-gui.cmd
+rem   Args:    --gui <id>    (workbuddy / workbuddy-ai / trae / trae-intl /
+rem            qoder / zcode / miaoshou / stepcode / qwenwork / loomy / raccoon)
 rem
 rem DS Bot starts agents with a clean environment, so PATH may not contain
 rem node: use the absolute path, fall back to plain "node".

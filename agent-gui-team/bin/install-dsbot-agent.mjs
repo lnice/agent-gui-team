@@ -4,7 +4,7 @@
  *
  * ds-bot 的自定义 Agent 就是它 state.localAgents.custom[] 里的一条：
  *   { id, name, command, args }
- * 它按 ACP 协议起这个命令，所以 command 指向 bin/workbuddy-gui.cmd，
+ * 它按 ACP 协议起这个命令，所以 command 指向 bin/agent-gui.cmd，
  * 用 args 里的 --gui 指定连哪一份 GUI。
  *
  * 支持两份（可单装其中任意一份）：
@@ -30,7 +30,7 @@ import { GUI_TARGETS } from '../src/drivers/targets.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '..')
-const COMMAND = path.join(repo, 'bin', 'workbuddy-gui.cmd')
+const COMMAND = path.join(repo, 'bin', 'agent-gui.cmd')
 const GROUP_OLD = '"Custom agents": "自定义 Agent"'
 const GROUP_NEW = '"Custom agents": "已接入 Agent GUI"'
 
@@ -97,11 +97,18 @@ try { state = JSON.parse(raw) } catch { die(`${statePath} 不是合法 JSON，�
 state.localAgents ??= { custom: [], profiles: [], retiredProfiles: [], sessions: {}, windows: {} }
 state.localAgents.custom ??= []
 
-const sameEntry = (agent, entry) => {
-  if (agent?.command !== COMMAND) return false
-  const a = Array.isArray(agent.args) ? agent.args : []
-  return (a[a.indexOf('--gui') + 1] ?? 'workbuddy') === entry.gui
+// 认一条登记：--gui 参数说了算。命令只看是不是我们 bin 目录下的 .cmd ——
+// 这样改脚本文件名（workbuddy-gui.cmd → agent-gui.cmd）之后重跑，不会平白多出一份。
+const guiOf = (agent) => {
+  const a = Array.isArray(agent?.args) ? agent.args : []
+  return a[a.indexOf('--gui') + 1] ?? 'workbuddy'
 }
+const isOurCmd = (cmd) => {
+  const s = String(cmd || '')
+  if (s === COMMAND) return true
+  return /[\\/]bin[\\/][\w.-]*gui\.cmd$/i.test(s)
+}
+const sameEntry = (agent, entry) => isOurCmd(agent?.command) && guiOf(agent) === entry.gui
 
 let list = [...state.localAgents.custom]
 
@@ -118,7 +125,7 @@ for (const entry of entries) {
   }
   if (at >= 0) {
     // 只同步名字和参数，id 保持不动（Bot 可能已经引用了它）
-    list = list.map((agent, i) => (i === at ? { ...agent, name: entry.name, args: entry.args } : agent))
+    list = list.map((agent, i) => (i === at ? { ...agent, name: entry.name, command: COMMAND, args: entry.args } : agent))
     say(`已存在，更新为：${entry.name}　参数：${entry.args.join(' ') || '（空）'}`)
   } else {
     const id = `agent-${entry.gui === 'workbuddy' ? 'workbuddy' : entry.gui}-${Date.now().toString(36)}`

@@ -305,7 +305,7 @@ C:\Enter\dsh-plugins\dsbot-gui-patch\
 ### 8.2 做法
 
 ```
-bin/workbuddy-gui.cmd          ds-bot 要的"命令"（纯 ASCII，避免 cmd.exe 在中文代码页读坏注释）
+bin/agent-gui.cmd          ds-bot 要的"命令"（纯 ASCII，避免 cmd.exe 在中文代码页读坏注释）
  └ bin/workbuddy-acp.mjs       入口：确认窗口在 → 接 stdio
     └ src/acp/server.js        ACP 服务端
        └ WorkBuddy 窗口里的对话
@@ -338,7 +338,7 @@ bin/workbuddy-gui.cmd          ds-bot 要的"命令"（纯 ASCII，避免 cmd.ex
 结束： end_turn  用时 11s
 ```
 
-另外单独验过：**干净环境**（PATH 里没有 node）下用 `cmd /d /s /c "…workbuddy-gui.cmd"` 也能起来
+另外单独验过：**干净环境**（PATH 里没有 node）下用 `cmd /d /s /c "…agent-gui.cmd"` 也能起来
 —— .cmd 里写死了 `C:\Program Files\nodejs\node.exe`，因为 ds-bot 起 CLI 用的是清过的环境变量。
 
 ### 8.4 登记
@@ -627,7 +627,7 @@ Chrome 142）是 VS Code 系的 AI IDE，页面 title 是 `TRAE CN - Agent`，�
 - `node test/probe-trae-ask.mjs` → `{"text":"Trae 驱动自检通过。"}`，5.8 秒
 - `ACP_ARGS='--gui trae' node test/live-acp.mjs` → 握手 `Trae CN`、新会话、`"ACP 通道已通。"`、`end_turn`
 - 同会话两轮 → 第二轮答"你上一句说：「只回一句话：第一轮。不要写文件。」"，上下文没串
-- `bin/workbuddy-gui.cmd --gui trae`（也就是 ds-bot 登记的那条命令）→ `initialize` 正常返回
+- `bin/agent-gui.cmd --gui trae`（也就是 ds-bot 登记的那条命令）→ `initialize` 正常返回
 - 离线：`trae-test` / `llm-adapter-test` / `reply-extract-test` / `match-card-test` /
   `config-schema-test` / `llm-entry-test` / `host-smoke` 全绿
 

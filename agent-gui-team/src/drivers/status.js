@@ -1,7 +1,7 @@
 /**
  * GUI 登录状态：给 ds-bot 的「Agent GUI」列表用。
  *
- * ds-bot 那一行原本显示的是命令行（`C:\...\workbuddy-gui.cmd`），对用户毫无意义。
+ * ds-bot 那一行原本显示的是命令行（`C:\...\agent-gui.cmd`），对用户毫无意义。
  * 它自己的列表只认 CLI 的 signedIn，不认识我们这种"套壳"Agent，所以：
  *   1. 这里定时问各份 GUI（CDP 读账号区）→ 写一份 gui-status.json；
  *   2. 同时开一个只监听 127.0.0.1 的小 HTTP 口，界面补丁从这儿取；

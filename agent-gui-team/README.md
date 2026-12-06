@@ -236,7 +236,7 @@ node test/live-two-bots.mjs      # 真机：两个 Bot 各说各话，验证上�
 所以这个包另外提供了一个 ACP 服务端，把自己伪装成一个本地 Agent CLI：
 
 ```
-bin/workbuddy-gui.cmd        ← ds-bot 要的"命令"
+bin/agent-gui.cmd        ← ds-bot 要的"命令"
   └─ bin/workbuddy-acp.mjs   ← stdio 上跑 ACP
        └─ src/acp/server.js  ← initialize / session/new / session/load / session/prompt / cancel
             └─ WorkBuddy 窗口里的对话
@@ -254,8 +254,8 @@ bin/workbuddy-gui.cmd        ← ds-bot 要的"命令"
 | 字段 | 值 |
 | --- | --- |
 | 名称 | `WorkBuddy`（就是 GUI 的名字，不带 "GUI" 后缀） |
-| 命令 | `C:\Enter\dsh-plugins\agent-gui-team\bin\workbuddy-gui.cmd` |
-| 参数 | 留空 |
+| 命令 | `C:\Enter\dsh-plugins\agent-gui-team\bin\agent-gui.cmd` |
+| 参数 | `--gui <id>`（如 `--gui trae`） |
 
 **B. 脚本加（可顺带改分组标题）**：先完全退出 DSH，再
 
