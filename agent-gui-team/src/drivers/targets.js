@@ -131,6 +131,22 @@ export const GUI_TARGETS = {
       '--disable-features=CalculateNativeWinOcclusion',
     ],
   },
+  // 讯飞 Loomy：Electron，页面是 file:// 下的 app/dist/index.html，登录后直接能用
+  loomy: {
+    id: 'loomy',
+    name: 'Loomy',
+    port: 9231,
+    match: ['app/dist/index.html', 'Loomy'],
+    exe: 'C:\\Program Files\\Loomy\\Loomy.exe',
+    process: 'Loomy',
+    driver: 'loomy-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
   // Qoder CN：VS Code 系（Electron 43）的 AI IDE，跟 Trae 同源但面板是它自己的一套。
   qoder: {
     id: 'qoder',

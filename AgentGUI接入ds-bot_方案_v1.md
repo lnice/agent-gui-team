@@ -703,3 +703,10 @@ Croli（停在 `croli-app://app/login` 登录页）、quickwork（AWS Quick）�
 - 状态口新增 `GET /icon/<id>.png`
 - 界面补丁 H：`AgentLogo` 按 route 认 GUI → fetch 成 data URL 再渲染（`dsh-app://` 里直接挂 http 图片会被拒）
 - 换机器/升级 GUI 后重跑：`pwsh -File bin/build-icons.ps1 -Force`
+
+## 16. Loomy（讯飞）接入（2026-12-06）
+
+- 端口 9231，驱动 `src/drivers/loomy-chat.js`，选择器与坑见总纲 §3.16
+- 模型带倍率（0.50x–2.00x），名字含空格，单独解析（`parseLoomyModel`）
+- 界面补丁 I 把 `loomy` 归进「Agent GUI」；图标取 `resources\app\resources\icons\loomy-macos.png`（512px）
+- 验证：`node test/loomy-test.mjs`、`node test/live-acp-loomy.mjs`

@@ -98,6 +98,15 @@ export function displayNameOf(model = {}) {
     { name: 'DeepSeek-V4.1-Flash', note: '极低', price: '' },
     { name: 'Kimi-K3.1-Pro', note: '较高', price: '' },
   ],
+  // Loomy（讯飞）：菜单里每行都带倍率（1.00x / 2.00x / 0.50x…）
+  loomy: [
+    { name: 'Spark X2.6', note: '', price: '1.00x' },
+    { name: 'DeepSeek V4.1 Flash', note: '', price: '2.00x' },
+    { name: 'DeepSeek V4.1 Flash 1017', note: '推荐模型', price: '2.00x' },
+    { name: 'Hy4 Flash', note: '', price: '0.50x' },
+    { name: 'GLM 5.3 Flash', note: '', price: '0.80x' },
+    { name: 'Qwen 3.8 Flash', note: '', price: '1.00x' },
+  ],
 }
 
 export const cachePathOf = root => path.join(root, 'gui-models.json')

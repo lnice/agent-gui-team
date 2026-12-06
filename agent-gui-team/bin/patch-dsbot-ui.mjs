@@ -272,13 +272,31 @@ function stageG(text) {
 }
 
 /**
+ * 补丁 I：讯飞 Loomy（loomy）也归进「Agent GUI」两组
+ * 在 G 的基础上再放宽一层，已打过就跳过。
+ */
+function stageI(text) {
+  const OLD_NAME = '/workbuddy|agent gui|trae|qoder|zcode|妙手|stepcode|qwenwork|千问/i'
+  const NEW_NAME = '/workbuddy|agent gui|trae|qoder|zcode|妙手|stepcode|qwenwork|千问|loomy/i'
+  const OLD_ROUTE = '/agent-workbuddy|agent-trae|agent-qoder|agent-zcode|agent-miaoshou|agent-stepcode|agent-trae-intl|agent-qwenwork/'
+  const NEW_ROUTE = `${OLD_ROUTE.slice(0, -1)}|agent-loomy/`
+  const GUESS_HEAD = 'probe.indexOf("qwenwork") >= 0 ? "qwenwork"'
+  const NEW_GUESS_HEAD = 'probe.indexOf("loomy") >= 0 ? "loomy" : probe.indexOf("qwenwork") >= 0 ? "qwenwork"'
+  const before = text
+  let next = text.split(OLD_NAME).join(NEW_NAME).split(OLD_ROUTE).join(NEW_ROUTE)
+  if (next.includes(GUESS_HEAD) && !next.includes('probe.indexOf("loomy")')) next = next.split(GUESS_HEAD).join(NEW_GUESS_HEAD)
+  if (next === before) return { text, applied: false, note: '已含 Loomy' }
+  return { text: next, applied: true }
+}
+
+/**
  * 补丁 H：本地 Agent 列表里，「Agent GUI」那几行用各份 GUI 自己的图标
  * 图标由 bin/build-icons.ps1 从各自安装目录抠出来，插件状态口开 /icon/<id>.png 提供。
  * 读不到就退回原来的首字母方块，不影响别的行为。
  */
 function stageH(text) {
   const NEW_HELPER = [
-    'var GUI_ICON_IDS = [["workbuddy-ai","workbuddy-ai"],["workbuddy","workbuddy"],["qwenwork","qwenwork"],["trae-intl","trae-intl"],["trae","trae"],["qoder","qoder"],["zcode","zcode"],["miaoshou","miaoshou"],["stepcode","stepcode"]];',
+    'var GUI_ICON_IDS = [["workbuddy-ai","workbuddy-ai"],["workbuddy","workbuddy"],["qwenwork","qwenwork"],["loomy","loomy"],["trae-intl","trae-intl"],["trae","trae"],["qoder","qoder"],["zcode","zcode"],["miaoshou","miaoshou"],["stepcode","stepcode"]];',
     'var __guiIconSrc = {};',
     'function __guiIconId(route) {',
     '  var probe = String(route || "").replace("local-acp:", "");',
@@ -329,8 +347,11 @@ function stageH(text) {
   if (text.includes(OLD_LOGO)) return { text: repairCache(text.split(OLD_LOGO).join(NEW_LOGO)), applied: true, note: '升级为 data URL' }
 
   if (text.includes('__guiIconId')) {
-    const fixed = repairCache(text)
-    return { text: fixed, applied: fixed !== text, note: fixed !== text ? '补上 __guiIconSrc 声明' : '已有 __guiIconId' }
+    let fixed = repairCache(text)
+    // 后来新增的 GUI（如 loomy）要补进 id 表，否则它那行拿不到图标
+    if (!fixed.includes('"loomy","loomy"')) fixed = fixed.replace(/(\["qwenwork","qwenwork"\],)/, '$1["loomy","loomy"],')
+    const changed = fixed !== text
+    return { text: fixed, applied: changed, note: changed ? '补上缓存声明 / 新 GUI 图标 id' : '已有 __guiIconId' }
   }
   const SIG = 'function AgentLogo({ route, name = "", size = 28, className = "bt-cli-logo" }) {'
   const LOGO = '  const logo = agentAvatar(route)?.image;'
@@ -362,7 +383,8 @@ if (dryRun) {
   const e = stageE(d.text)
   const f = stageF(e.text)
   const g = stageG(f.text)
-  const h = stageH(g.text)
+  const i = stageI(g.text)
+  const h = stageH(i.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
   process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
@@ -370,12 +392,13 @@ if (dryRun) {
   process.stdout.write(`补丁 E（未登录显示「未登录」）：${e.error ?? (e.applied ? '会改' : e.note)}\n`)
   process.stdout.write(`补丁 F（新四份 GUI 归组）：${f.error ?? (f.applied ? '会改' : f.note)}\n`)
   process.stdout.write(`补丁 G（千问办公归组）：${g.error ?? (g.applied ? '会改' : g.note)}\n`)
+  process.stdout.write(`补丁 I（Loomy 归组）：${i.error ?? (i.applied ? '会改' : i.note)}\n`)
   process.stdout.write(`补丁 H（GUI 图标）：${h.error ?? (h.applied ? '会改' : h.note)}\n`)
   process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['H（GUI 图标）', stageH]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['H（GUI 图标）', stageH]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)
