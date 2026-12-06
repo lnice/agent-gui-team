@@ -86,6 +86,13 @@ const READ_TRAE = `(() => {
 
 const QUEUE_RE = /排队|请求量较高|排在你前面|排队中/
 
+/**
+ * 模型条目原文 → { name, note, price }（实现放在 model-label.js，两份 GUI 共用）
+ * 例："DeepSeek-V4.1-Flash 闲时折扣 0.06x" → { name: 'DeepSeek-V4.1-Flash', note: '闲时折扣', price: '0.06x' }
+ */
+import { parseModelLabel } from './model-label.js'
+export { parseModelLabel }
+
 /** 从回答里剔掉 Trae 自己的尾巴（"由 AI 生成 8%"之类）；空行要留着，它管分段 */
 export function cleanTraeReply(text) {
   const lines = String(text ?? '').split('\n')
@@ -215,8 +222,54 @@ export function createTraeChat(options = {}) {
     return until(async () => (await read()).model.includes(name), { timeoutMs: 8_000, intervalMs: 400 })
   }
 
-  /** 新建一个干净任务 */
-  async function newConversation() {
+  /**
+   * 读现在用的是哪款模型（不用开面板，触发按钮上就写着）。
+   * 返回原文，例如 "DeepSeek-V4.1-Flash"。
+   */
+  async function currentModel() {
+    return (await read()).model
+  }
+
+  /**
+   * 读可选的模型清单：点开下拉 → 边滚边收（列表是虚拟滚动，一次只能看到 7 条）→ 关掉。
+   * 返回 [{ name, note, price, raw }]，例如
+   *   { name: 'DeepSeek-V4.1-Flash', note: '闲时折扣', price: '0.06x' }
+   * 只读不动选择；如果下拉本来就是开着的，读完不复原（本来就是开着的）。
+   */
+  async function listModels() {
+    const p = await ensure()
+    const opened = await p.evaluate(`(() => { const l = document.querySelector(${JSON.stringify(TRAE_SELECTORS.modelList)}); return !!(l && (l.offsetHeight || l.getClientRects().length)) })()`)
+    if (!opened) {
+      if (!(await clickBy(TRAE_SELECTORS.modelTrigger))) return []
+      const ready = await until(async () => (await p.evaluate(`(() => [...document.querySelectorAll(${JSON.stringify(TRAE_SELECTORS.modelItem)})].filter(e => e.offsetHeight).length)()`)) > 0, { timeoutMs: 6_000, intervalMs: 300 })
+      if (!ready) return []
+    }
+
+    const seen = new Map()
+    for (let i = 0; i < 12; i += 1) {
+      const items = await p.evaluate(`(() => [...document.querySelectorAll(${JSON.stringify(TRAE_SELECTORS.modelItem)})].map(e => (e.innerText || '').replace(/\\s+/g, ' ').trim()).filter(Boolean))()`)
+      items.forEach(t => seen.set(t, 1))
+      const moved = await p.evaluate(`(() => {
+        const l = document.querySelector(${JSON.stringify(TRAE_SELECTORS.modelList)});
+        if (!l) return false;
+        const before = l.scrollTop;
+        l.scrollTop = Math.min(l.scrollHeight, l.scrollTop + Math.max(80, l.clientHeight - 40));
+        return l.scrollTop > before;
+      })()`)
+      await sleep(320)
+      if (!moved) break
+    }
+
+    if (!opened) {
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        await p.send('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' })
+      }
+      await sleep(300)
+    }
+    return [...seen.keys()].map(parseModelLabel)
+  }
+
+  /** 新建一个干净任务 */  async function newConversation() {
     const s0 = await read()
     if (!s0.hasNew) throw Object.assign(new Error('找不到「新建任务」按钮'), { code: 'GUI_TIMEOUT' })
     await clickBox(s0.newBox)
@@ -350,6 +403,8 @@ export function createTraeChat(options = {}) {
     openConversation,
     conversations: async () => (await read()).tasks,
     ensureModel,
+    currentModel,
+    listModels,
     ask,
     close() { page?.close(); page = null },
   }

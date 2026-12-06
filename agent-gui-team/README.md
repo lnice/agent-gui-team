@@ -409,3 +409,26 @@ Trae 的会话列表是虚拟列表，窗口最小化/被挡住时 `document.vis
 
 新增测试：`test/trae-test.mjs`（清洗 / 标题匹配 / 目标表 / 驱动工厂）、
 `test/live-acp.mjs`（真机，`ACP_ARGS='--gui trae'`）。
+
+### 读模型（只读，不改选择）
+
+驱动和 CLI 都能读当前用的是哪款、还能选哪些：
+
+```powershell
+node bin/gui-models.mjs --gui trae        # Trae CN：当前 + 23 个可选（带折扣价/备注）
+node bin/gui-models.mjs --gui workbuddy   # WorkBuddy：当前 + 79 个可选（含 DSH 已注册的路由）
+```
+
+代码里：
+
+```js
+const chat = createChatFor('trae')
+await chat.currentModel()   // 'DeepSeek-V4.1-Flash'（读触发按钮上的字，不用点开面板）
+await chat.listModels()     // [{ name, note, price, raw, selected? }, …]
+```
+
+实现要点：两个下拉都是虚拟滚动（WorkBuddy 79 条、可视区只有 9 条；Trae 列表 276px 高），
+所以是"点开 → 边滚边收 → 再关掉"，不是一次性读 DOM。WorkBuddy 对 Esc 不敏感，收起要靠
+再点一次触发器；Trae 用 Esc 就关。两份的条目结构也不一样：WorkBuddy 名字/徽标/消耗是三个
+独立 span（`__item-name` / `__item-badge` / `__item-credits`，选中态是 `--selected` 类），
+Trae 是整行 innerText 拼在一起，得按"最后一个 `\d.x` 是价格"拆（`src/drivers/model-label.js`）。

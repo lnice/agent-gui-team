@@ -290,6 +290,78 @@ export function createChatGui(options = {}) {
     }
   }
 
+  /** 下拉是否开着（`.cr-model-selector__popover`） */
+  const modelOpen = async () => (await ensure()).evaluate(`(() => !!document.querySelector('.cr-model-selector__popover'))()`)
+
+  const clickSelector = async (selector) => {
+    const box = await (await ensure()).evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+    })()`)
+    if (!box) return false
+    await clickBox(box)
+    return true
+  }
+
+  /** 现在用的哪款模型（触发按钮上就写着，读它不用点开面板） */
+  async function currentModel() {
+    return (await ensure()).evaluate(`(() => {
+      const el = document.querySelector('.cr-model-selector__trigger-label');
+      return el ? (el.innerText || '').replace(/\\s+/g, ' ').trim() : '';
+    })()`)
+  }
+
+  /**
+   * 读可选模型清单：点开下拉 → 边滚边收（列表有 79 条、可视区只有 ~9 条）→ 再点一次收起。
+   * 返回 [{ name, note, price, raw }]，比如
+   *   { name: 'Hy4 flash', note: '限时免费', price: '0.00x' }
+   * 只读，不动选择。
+   */
+  async function listModels() {
+    const p = await ensure()
+    const opened = await modelOpen()
+    if (!opened) {
+      if (!(await clickSelector('.cr-model-selector__trigger'))) return []
+      const ready = await until(modelOpen, { timeoutMs: 6_000, intervalMs: 300 })
+      if (!ready) return []
+      await sleep(300)
+    }
+
+    const seen = new Map()
+    for (let i = 0; i < 16; i += 1) {
+      // 条目内部是分字段的：名字 / 徽标（限时免费）/ 消耗 / 选中勾，别整条 innerText 拼着解析
+      const items = await p.evaluate(`(() => [...document.querySelectorAll('.cr-model-selector__item')].map(e => {
+        const q = s => e.querySelector(s);
+        const t = el => el ? (el.innerText || '').replace(/\\s+/g, ' ').trim() : '';
+        const name = t(q('.cr-model-selector__item-name'));
+        const note = t(q('.cr-model-selector__item-badge'));
+        const price = t(q('.cr-model-selector__item-credits'));
+        const selected = /cr-model-selector__item--selected/.test((e.className || '').toString());
+        return name ? { name, note, price, selected, raw: [name, note, price].filter(Boolean).join(' ') } : null;
+      }).filter(Boolean))()`)
+      items.forEach(m => seen.set(`${m.name}|${m.price}`, m))
+      const moved = await p.evaluate(`(() => {
+        const l = document.querySelector('.cr-model-selector__list');
+        if (!l) return false;
+        const before = l.scrollTop;
+        l.scrollTop = Math.min(l.scrollHeight, l.scrollTop + Math.max(80, l.clientHeight - 40));
+        return l.scrollTop > before;
+      })()`)
+      await sleep(320)
+      if (!moved) break
+    }
+
+    if (!opened) {
+      // Esc 对 WorkBuddy 不生效（实测弹层还在），只能再点一次触发器
+      await clickSelector('.cr-model-selector__trigger')
+      await until(async () => !(await modelOpen()), { timeoutMs: 3_000, intervalMs: 200 })
+    }
+    return [...seen.values()]
+  }
+
   /** 新建一个干净会话 */
   async function newConversation() {
     const s0 = await read()
@@ -439,7 +511,10 @@ export function createChatGui(options = {}) {
     newConversation,
     openConversation,
     conversations: async () => (await read()).cards,
+    currentModel,
+    listModels,
     ask,
     close() { page?.close(); page = null },
   }
 }
+

@@ -4,7 +4,7 @@
  *   node test/trae-test.mjs
  */
 import assert from 'node:assert/strict'
-import { cleanTraeReply, matchTaskIndex } from '../src/drivers/trae-chat.js'
+import { cleanTraeReply, matchTaskIndex, parseModelLabel } from '../src/drivers/trae-chat.js'
 import { createChatFor } from '../src/drivers/chat-factory.js'
 import { GUI_TARGETS, resolveTarget } from '../src/drivers/targets.js'
 
@@ -45,4 +45,26 @@ trae.close(); wb.close()
 // 5. 未知 GUI 直接报错，别静默用错驱动
 assert.throws(() => createChatFor('copilot', {}), /没有名为 copilot 的 GUI/)
 
-console.log('Trae 驱动：清洗、标题匹配、目标表、驱动工厂——全通过。')
+// 6. 模型条目拆解：真机里就是"名字 + 备注 + 折扣价"挤在一行
+assert.deepEqual(parseModelLabel('DeepSeek-V4.1-Flash 闲时折扣 0.06x'), {
+  name: 'DeepSeek-V4.1-Flash', note: '闲时折扣', price: '0.06x', raw: 'DeepSeek-V4.1-Flash 闲时折扣 0.06x',
+})
+assert.deepEqual(parseModelLabel('Kuka-T 限时免费 0.00x'), {
+  name: 'Kuka-T', note: '限时免费', price: '0.00x', raw: 'Kuka-T 限时免费 0.00x',
+})
+assert.deepEqual(parseModelLabel('GLM-5.4'), { name: 'GLM-5.4', note: '', price: '', raw: 'GLM-5.4' })
+assert.deepEqual(parseModelLabel('  Step-5   0.61x '), { name: 'Step-5', note: '', price: '0.61x', raw: 'Step-5 0.61x' })
+assert.equal(parseModelLabel('').name, '')
+assert.equal(parseModelLabel(null).raw, '')
+
+// 7. 读模型的接口在
+const trae2 = createChatFor('trae', {})
+assert.equal(typeof trae2.currentModel, 'function')
+assert.equal(typeof trae2.listModels, 'function')
+trae2.close()
+const wb2 = createChatFor('workbuddy', {})
+assert.equal(typeof wb2.currentModel, 'function', 'WorkBuddy 也要能读当前模型')
+assert.equal(typeof wb2.listModels, 'function')
+wb2.close()
+
+console.log('Trae 驱动：清洗、标题匹配、目标表、驱动工厂、模型条目——全通过。')
