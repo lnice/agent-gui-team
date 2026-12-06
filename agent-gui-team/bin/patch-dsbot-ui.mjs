@@ -459,6 +459,68 @@ function stageH(text) {
 }
 
 /**
+ * 补丁 P：新建 Bot 默认用「各自 GUI 自带的图标」
+ * 原来预览里本地 Agent 只会拿到字母徽章（AC），而且初始形象是随机的。
+ * 现在：选了本地 Agent → 该 GUI 的图标（插件状态口的 /icon/<id>.png）当头像；
+ * 只有用户点了形象 / 随机 / 上传照片，才换成他挑的那个。
+ */
+function stageP(text) {
+  const MARK = 'var __agentGuiCreateMark = 1;'
+  const SIG = '  const chosen = local ? agentModel : model;'
+  const RANDOM = '  const [look, setLook] = (0, import_react66.useState)(() => randomLook());'
+  const FIXED = '  const [look, setLook] = (0, import_react66.useState)(() => ({ shape: FALLBACK_SHAPE, color: "black" }));'
+  const WORN = '  const worn = local && chosen !== "" && !ownLook ? agentAvatar(routeOf(chosen))?.image : void 0;'
+  const WORN2 = '  const worn = local && chosen !== "" && !ownLook ? guiIcon || agentAvatar(routeOf(chosen))?.image : void 0;'
+  const HASPIC = '        hasPhoto: Boolean(image),'
+  const PAYLOAD = 'createPayload({ name: finalName, look, image, model: chosen'
+  // 用着自带头像时，颜色圆点也不该亮着（否则看着像已经挑了颜色）
+  const COLOR = '      "aria-pressed": look.color === color,'
+  const COLOR2 = '      "aria-pressed": !hasPhoto && look.color === color,'
+  if (text.includes(MARK)) {
+    if (text.includes(COLOR2) || count(text, COLOR) !== 1) return { text, applied: false, note: '已有自带头像逻辑' }
+    return { text: text.replace(COLOR, COLOR2), applied: true }
+  }
+  for (const [name, anchor] of [['CreateBot 的 chosen 行', SIG], ['随机形象那行', RANDOM], ['worn 那行', WORN], ['形象网格 hasPhoto', HASPIC], ['createPayload 调用', PAYLOAD]]) {
+    if (count(text, anchor) !== 1) return { text, applied: false, error: `锚点不对：${name} 出现 ${count(text, anchor)} 次` }
+  }
+
+  const ICON = [
+    '',
+    '  // 这份 GUI 自带的图标（AgentLogo 里缓存过就直接用，没缓存就去状态口取）',
+    '  const iconState = (0, import_react66.useState)("");',
+    '  const guiIcon = iconState[0];',
+    '  const setGuiIcon = iconState[1];',
+    '  (0, import_react66.useEffect)(() => {',
+    '    const route = local && chosen !== "" ? routeOf(chosen) : "";',
+    '    const id = route ? __guiIconId(route) : "";',
+    '    if (!id) { setGuiIcon(""); return void 0; }',
+    '    if (__guiIconSrc[id]) { setGuiIcon(__guiIconSrc[id]); return void 0; }',
+    '    let alive = true;',
+    '    fetch("http://127.0.0.1:45231/icon/" + id + ".png").then((r) => (r.ok ? r.blob() : null)).then((blob) => {',
+    '      if (!blob || !alive) return;',
+    '      const reader = new FileReader();',
+    '      reader.onload = () => { __guiIconSrc[id] = reader.result; if (alive) setGuiIcon(reader.result); };',
+    '      reader.readAsDataURL(blob);',
+    '    }).catch(() => {});',
+    '    return () => { alive = false; };',
+    '  }, [local, chosen]);',
+    '',
+  ].join('\n')
+
+  let next = text.replace(RANDOM, FIXED)
+  next = next.replace(SIG, `${SIG}${ICON}`)
+  next = next.replace(WORN, WORN2)
+  next = next.replace(HASPIC, '        hasPhoto: Boolean(image || worn),')
+  // 建 Bot 时把「自带头像」当成用户上传的图交上去，host 那边才会存成 image
+  next = next.replace(PAYLOAD, 'createPayload({ name: finalName, look, image: image || worn, model: chosen')
+  next = next.replace(FIXED, `${FIXED}\n  ${MARK}`)
+  if (count(next, COLOR) === 1) next = next.replace(COLOR, COLOR2)
+
+  if (!next.includes(MARK) || next === text) return { text, applied: false, error: '改写没生效（自带头像）' }
+  return { text: next, applied: true }
+}
+
+/**
  * 补丁 E：登录状态文案按 signedIn 判定
  * 补丁 C 只看了 ok（连得上 GUI），Qoder 未登录但连得上，会误显示「已登录」。
  */
@@ -484,7 +546,8 @@ if (dryRun) {
   const l = stageL(k.text)
   const m = stageM(l.text)
   const n = stageN(m.text)
-  const h = stageH(n.text)
+  const p = stageP(n.text)
+  const h = stageH(p.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
   process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
@@ -498,12 +561,13 @@ if (dryRun) {
   process.stdout.write(`补丁 L（MiniMax Code 归组）：${l.error ?? (l.applied ? '会改' : l.note)}\n`)
   process.stdout.write(`补丁 M（OrcaTerm 归组）：${m.error ?? (m.applied ? '会改' : m.note)}\n`)
   process.stdout.write(`补丁 N（豆包工作归组）：${n.error ?? (n.applied ? '会改' : n.note)}\n`)
+  process.stdout.write(`补丁 P（新建 Bot 用自带头像）：${p.error ?? (p.applied ? '会改' : p.note)}\n`)
   process.stdout.write(`补丁 H（GUI 图标）：${h.error ?? (h.applied ? '会改' : h.note)}\n`)
   process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['H（GUI 图标）', stageH]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['P（新建 Bot 用自带头像）', stageP], ['H（GUI 图标）', stageH]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)
