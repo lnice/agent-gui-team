@@ -198,6 +198,23 @@ export const GUI_TARGETS = {
       '--disable-features=CalculateNativeWinOcclusion',
     ],
   },
+
+  // MiniMax Code：Electron（Chromium 148），页面是本地 app://./archon
+  minimax: {
+    id: 'minimax',
+    name: 'MiniMax Code',
+    port: 9234,
+    match: ['app://./archon'],
+    exe: 'C:\\Users\\99342\\AppData\\Local\\Programs\\MiniMax Code\\MiniMax Code.exe',
+    process: 'MiniMax Code',
+    driver: 'minimax-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
 }
 
 export const TARGET_IDS = Object.keys(GUI_TARGETS)

@@ -502,3 +502,12 @@ ds-bot 的「本地 Agent」列表本来给每一行画首字母方块（`AgentL
 - `bin/patch-dsbot-ui.mjs`：stage A–K；K 段管 `qianwengo` 归组，H 段管图标 id
 - `bin/build-icons.ps1`：跑一遍才出 `icons/qianwengo.png`
 - 顺序：杀 DSH → 打补丁 → `install-dsbot-agent.mjs` → 起 DSH，状态口应报 12 个 target
+
+### MiniMax Code（第 13 份，9234）
+- 安装 `C:\Users\99342\AppData\Local\Programs\MiniMax Code`，Electron + Chromium 148，asar 没删调试开关，冷启动带调试口就能连
+- 页面是本地 `app://./archon`，选择器全走 `data-testid`（`message-textarea` / `send-button` / `message-item` / `user-message-text` / `sidebar-user-menu-trigger`）
+- 助手正文只认 `.matrix-markdown.message-content`，同一个 item 里还混着「共执行 3 秒 / 134 token/s」和思考过程折叠块
+- 运行中发送键会被卸载，最后一条回答挂「思考中 / 处理中 / 统筹中 / 完善中」；完成后恢复时间戳
+- 模型菜单两级：模型键 → 卡片 → 卡片头部展开模型组；三款 M4 / M3.1-Flash / M3，无倍率
+- 坑：卡片开着再点模型键会关掉（看 `aria-expanded`）；`M3` 是 `M3.1-Flash` 前缀，切换模型要精确比
+- 图标取安装目录的 `uninstallerIcon.ico`

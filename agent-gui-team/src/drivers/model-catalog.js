@@ -127,6 +127,12 @@ export function displayNameOf(model = {}) {
     { name: 'Qwen3.8-Flash', note: '', price: '' },
     { name: 'DeepSeek-V4.1-Flash', note: '', price: '' },
   ],
+  // MiniMax Code：界面上就三款，没有倍率
+  minimax: [
+    { name: 'M4', note: '升级', price: '' },
+    { name: 'M3.1-Flash', note: '', price: '' },
+    { name: 'M3', note: '', price: '' },
+  ],
 }
 
 export const cachePathOf = root => path.join(root, 'gui-models.json')

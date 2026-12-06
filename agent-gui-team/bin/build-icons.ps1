@@ -30,6 +30,7 @@ $targets = @(
   @{ id = 'loomy';       exe = 'C:\Program Files\Loomy\Loomy.exe'; ico = @('C:\Program Files\Loomy\resources\app\resources\icons\loomy.ico'); png = @('C:\Program Files\Loomy\resources\app\resources\icons\loomy-macos.png', 'C:\Program Files\Loomy\resources\app\resources\browser\extension\icons\icon-128.png') }
   @{ id = 'raccoon';     exe = 'C:\Program Files\@raccoonoffice-desktop\商汤小浣熊.exe'; ico = @('C:\Program Files\@raccoonoffice-desktop\uninstallerIcon.ico'); png = @('C:\Program Files\@raccoonoffice-desktop\resources\assets\icon.png') }
   @{ id = 'qianwengo';   exe = 'C:\Program Files\QianwenApp\qianwen.exe'; ico = @('C:\Program Files\QianwenApp\5.4.0.318\qianwen.ico'); png = @() }
+  @{ id = 'minimax';   exe = 'C:\Users\99342\AppData\Local\Programs\MiniMax Code\MiniMax Code.exe'; ico = @('C:\Users\99342\AppData\Local\Programs\MiniMax Code\uninstallerIcon.ico'); png = @() }
 )
 
 function Convert-ToPng {

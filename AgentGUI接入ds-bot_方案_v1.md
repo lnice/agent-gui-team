@@ -743,3 +743,14 @@ Croli（停在 `croli-app://app/login` 登录页）、quickwork（AWS Quick）�
 - 在 asar 里扫到打包版主动删调试开关：`if (app.isPackaged) for (const t of [...]) app.commandLine.removeSwitch(t)`，白名单头四条就是 `remote-debugging-port` / `inspect` / `inspect-brk` / `inspect-port`（全文 `removeSwitch` 98 处）→ 安装版一定删掉，冷启动也救不回来；实测带 `--remote-debugging-port=9233` 启动 24 秒内**零监听口**
 - 旁路也不通：随包的 Go 运行时 `TeleAgent.exe`（49MB，`runtimes\super-agent-code\bin`）无参数进 TUI，`--help`/`run`/`exec`/`mcp`/`serve`/`acp` 全是 `unknown command`；本地 hertz 服务 `/health` 200，其余全 401 `local_auth_missing`，token 由 `local-auth-session` / `ipc-auth` 在进程内下发
 - 要接等于逆向私有鉴权协议 + 专用 ACP 桥，工作量比前面任何一份都高一个量级，建议先不接
+
+## 21. MiniMax Code 接入（2026-12-06）
+
+- 安装：`C:\Users\99342\AppData\Local\Programs\MiniMax Code`，`MiniMax Code.exe` 是 Electron（Chromium 148）；asar 里**没有**删调试开关的代码（`remote-debugging-port` 零命中），冷启动带 `--remote-debugging-port=9234` 2 秒内就能连
+- 端口 9234，页面就一条 target：`app://./archon`（本地 SPA，不是网页版）
+- 选择器全用 `data-testid`：输入 `div[data-testid="message-textarea"]`（tiptap / ProseMirror）、发送 `button[data-testid="send-button"]`（空闲 aria-label「发送消息」）、消息 `div[data-testid="message-item"]`、用户 `[data-testid="user-message-text"]`、助手正文 `.matrix-markdown.message-content`、任务行 `button.mavis-sidebar-item`、新任务 `button[aria-label="新建任务"]`、账号 `[data-testid="sidebar-user-menu-trigger"]`
+- 运行中：发送键直接卸载（aria-label 读不到），最后一条回答挂「思考中… / 处理中… / 统筹中… / 完善中…」；完成：最后一条恢复时间戳（22:51）且这些词消失
+- 模型菜单两层：输入框上 `[data-testid="model-selector-trigger"]` 打开卡片，再点 `[data-testid="model-menu-card-header"]` 展开 `[data-testid="model-menu-card-models"]` 里的 `.mavis-menu-item`。实测 3 款：M4（升级）/ M3.1-Flash / M3，都不带倍率；item 的 innerText 会把 sr-only 的逐字朗读带出来（「M4 M 4 升级」），只取第一个词
+- 两个坑：① 模型卡片开着时再点触发器是「关掉」，所以先用 `aria-expanded` 判断状态；② `M3` 是 `M3.1-Flash` 的前缀，`ensureModel` 不能 `includes`，要精确比
+- 接线：`GUI_TARGETS` 第 13 条、`chat-factory` 注册 `minimax-chat`、兜底模型 3 条、`cordis.patch.yml` targets 加 `minimax`、`ENTRIES` 13 条、界面补丁 L（`minimax` 归组）、图标取 `uninstallerIcon.ico`
+- 验证：`node test/minimax-test.mjs`（6 组断言）、`node test/live-acp-minimax.mjs`（ACP 端到端回「MiniMax已接入」，上报 3 个模型）；直投 5.8 秒回「MiniMax已通」

@@ -552,7 +552,7 @@ node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe
 
 
 
-## 目前接进来的 12 份 GUI（2026-12-06）
+## 目前接进来的 13 份 GUI（2026-12-06）
 
 | id | 名称 | 端口 | 启动 |
 | --- | --- | --- | --- |
@@ -568,8 +568,9 @@ node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe
 | `loomy` | Loomy（讯飞） | 9231 | `--gui loomy` |
 | `raccoon` | 商汤小浣熊 | 9232 | `--gui raccoon` |
 | `qianwengo` | 千问 GO | 9233 | `--gui qianwengo` |
+| `minimax` | MiniMax Code | 9234 | `--gui minimax` |
 
-加第 13 份要同时改五处，漏一处就会出问题：
+加第 14 份要同时改五处，漏一处就会出问题：
 
 1. `src/drivers/targets.js` 加 target（端口、match、进程名、exe、驱动名、启动参数）；
 2. `src/drivers/chat-factory.js` 注册驱动；

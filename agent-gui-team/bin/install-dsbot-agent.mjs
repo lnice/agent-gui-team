@@ -48,6 +48,7 @@ const ENTRIES = [
   { gui: 'loomy', name: 'Loomy', args: ['--gui', 'loomy'] },
   { gui: 'raccoon', name: '商汤小浣熊', args: ['--gui', 'raccoon'] },
   { gui: 'qianwengo', name: '千问 GO', args: ['--gui', 'qianwengo'] },
+  { gui: 'minimax', name: 'MiniMax Code', args: ['--gui', 'minimax'] },
 ]
 
 const argv = process.argv.slice(2)
