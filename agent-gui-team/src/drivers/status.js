@@ -34,11 +34,13 @@ export async function collectStatus(chats, { timeoutMs = 6000 } = {}) {
       targets[id] = { gui, ok: false, signedIn: false, account: '', plan: '', error: '驱动不支持读登录状态' }
       return
     }
+    // 只有读得到余额的 GUI 才在界面上给「额度」按钮，别让别的项点了没反应
+    const hasQuota = typeof chat?.quota === 'function'
     try {
       const res = await timed(chat.loginStatus(), timeoutMs)
-      targets[id] = { gui, ok: !!res?.ok, signedIn: !!res?.signedIn, account: res?.account ?? '', plan: res?.plan ?? '' }
+      targets[id] = { gui, ok: !!res?.ok, signedIn: !!res?.signedIn, account: res?.account ?? '', plan: res?.plan ?? '', ...(hasQuota ? { quota: true } : {}) }
     } catch (error) {
-      targets[id] = { gui, ok: false, signedIn: false, account: '', plan: '', error: String(error?.message ?? error) }
+      targets[id] = { gui, ok: false, signedIn: false, account: '', plan: '', ...(hasQuota ? { quota: true } : {}), error: String(error?.message ?? error) }
     }
   }))
   return { updatedAt: new Date().toISOString(), targets }
@@ -69,6 +71,28 @@ export function readStatus(root) {
 export function startStatusServer({ chats, root, intervalMs = 60_000, log = () => {} }) {
   let latest = readStatus(root) ?? { updatedAt: '', targets: {} }
   let running = null
+
+  // 额度是"点开账户菜单读一行"，一次只准一个在跑，读过的缓存一分钟
+  const quotaCache = new Map()
+  let quotaChain = Promise.resolve()
+  const quotaOf = (id) => {
+    const hit = quotaCache.get(id)
+    if (hit && Date.now() - hit.at < 60_000) return Promise.resolve(hit.value)
+    const chat = chats?.[id]
+    if (typeof chat?.quota !== 'function') return Promise.resolve(null)
+    const job = quotaChain.then(async () => {
+      const again = quotaCache.get(id)
+      if (again && Date.now() - again.at < 60_000) return again.value
+      const value = await chat.quota()
+      quotaCache.set(id, { at: Date.now(), value })
+      return value
+    }).catch((error) => {
+      log(`读额度失败（${id}）：${error?.message ?? error}`)
+      return null
+    })
+    quotaChain = job.catch(() => {})
+    return job
+  }
 
   const refresh = () => {
     if (running) return running
@@ -108,6 +132,21 @@ export function startStatusServer({ chats, root, intervalMs = 60_000, log = () =
     }
 
     if (!(req.url ?? '').startsWith('/status')) {
+      // /quota?id=<guiId>：这个 GUI 的套餐与积分余额（点一下它的账户菜单再收起来）
+      const quota = /^\/quota\?(?:.*&)?id=([a-z0-9-]+)/.exec(req.url ?? '')
+      if (quota) {
+        const id = quota[1]
+        void quotaOf(id).then((value) => {
+          res.setHeader('Content-Type', 'application/json; charset=utf-8')
+          if (!value) {
+            res.statusCode = 404
+            res.end(JSON.stringify({ ok: false, id }))
+            return
+          }
+          res.end(JSON.stringify({ ok: true, id, gui: GUI_TARGETS[id]?.name ?? id, credits: value.credits, text: value.text, plan: value.plan ?? '', at: Date.now() }))
+        })
+        return
+      }
       res.statusCode = 404
       res.end('{"error":"not found"}')
       return

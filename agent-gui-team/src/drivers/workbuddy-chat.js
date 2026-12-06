@@ -583,6 +583,39 @@ export function createChatGui(options = {}) {
     return { ok: true, signedIn: true, account: raw.nickname || raw.uid.slice(0, 8), plan }
   }
 
+  /**
+   * 账户里的积分余额：点开左下角的账户菜单，读「套餐 / 积分余额」，读完把那菜单点回去。
+   * 只在界面问的时候才跑，不进定时轮询 —— 点一下菜单会闪一下，没必要每分钟闪。
+   * 读不到返回 null（没登录、菜单结构改了、超时都算）。
+   */
+  let quotaMemo = { at: 0, value: null }
+  async function quota({ maxAgeMs = 60_000 } = {}) {
+    if (quotaMemo.value && Date.now() - quotaMemo.at < maxAgeMs) return quotaMemo.value
+    const p = await ensure()
+    if (!(await clickSelector('.user-menu-trigger'))) return null
+
+    const readMenu = async () => {
+      const lines = await p.evaluate(`(() => (document.body.innerText || '').split('\\n').map(s => s.trim()).filter(Boolean))()`)
+      const at = lines.lastIndexOf('积分余额')
+      if (at < 0 || at + 1 >= lines.length) return null
+      const raw = lines[at + 1]
+      if (!/^[\d.,]+$/.test(raw)) return null
+      const planAt = lines.lastIndexOf('套餐')
+      const plan = planAt >= 0 && planAt + 1 < lines.length ? lines[planAt + 1] : ''
+      return { credits: Number(raw.replace(/,/g, '')), text: raw, plan }
+    }
+
+    let info = null
+    for (let i = 0; i < 15 && !info; i += 1) {
+      await sleep(200)
+      info = await readMenu().catch(() => null)
+    }
+    // 不管读没读到都把菜单收起来，别把用户的界面停在下拉上
+    await clickSelector('.user-menu-trigger').catch(() => {})
+    if (info) quotaMemo = { at: Date.now(), value: info }
+    return info
+  }
+
   return {
     read,
     // 探针/调试用：拿到底层 CDP 页面
@@ -594,6 +627,7 @@ export function createChatGui(options = {}) {
     listModels,
     ensureModel,
     loginStatus,
+    quota,
     ask,
     close() { page?.close(); page = null },
   }
