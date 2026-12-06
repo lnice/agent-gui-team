@@ -446,3 +446,27 @@ Electron 38.8.6 / Chrome 140，`--remote-debugging-port=9230` **冷启动就能�
   根目录的 `Launcher.exe` 只是引导器，直接带调试参数启它没用。
 
 
+
+### 3.15 图标：从各自安装目录里抠（2026-12-06）
+
+ds-bot 的「本地 Agent」列表本来给每一行画首字母方块（`AgentLogo` 只认内置 CLI 的 logo，我们这种套壳 Agent 没有）。
+现在改成用各份 GUI 自己的图标：
+
+- `bin/build-icons.ps1`：按 id 依次找 **安装目录里自带的高分 png** → **.ico** → **exe 内嵌图标（PrivateExtractIcons 取 256px）**，
+  统一缩到 128×128 PNG，写到 `$DSH_HOME/agent-team/icons/<id>.png`。实测来源：
+
+  | GUI | 图标来源 |
+  | --- | --- |
+  | WorkBuddy / WorkBuddy AI | `Assets\Square150x150Logo.scale-150.png` |
+  | Trae CN / TRAE 国际版 | exe 内嵌（256px，32px 那张太糊） |
+  | Qoder CN | `.qoder-versions\*\resources\application-icons\qoder-light-windows.png`（自带 CN 角标） |
+  | ZCode | `resources\icon.png` |
+  | 妙手 | `resources\icon.png` |
+  | StepCode | `resources\tray.ico` |
+  | 千问办公 | `resources\tray-icon.png` |
+
+- 插件状态口加路由 `GET /icon/<id>.png`（和 `/status` 同一个 45231 端口）。
+- 界面**补丁 H**：`AgentLogo` 先按 route 猜 GUI id，再取图标；**必须 fetch → blob → data URL**，
+  因为 `dsh-app://` 页面里直接 `<img src="http://127.0.0.1:45231/...">` 加载不出来（实测 onerror，
+  同一地址 `fetch` 是 200；`data:` 图片正常）。取到后按 id 缓存在内存里，只拉一次。
+- 读不到图标（没跑过 build-icons）自动退回原来的首字母方块。

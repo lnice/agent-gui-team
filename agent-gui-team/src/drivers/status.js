@@ -90,6 +90,23 @@ export function startStatusServer({ chats, root, intervalMs = 60_000, log = () =
     // 界面是本地页面，跨源只读这一个接口：放开 CORS，别放 cookie
     res.setHeader('Access-Control-Allow-Origin', '*')
     res.setHeader('Cache-Control', 'no-store')
+
+    // /icon/<id>.png：各份 GUI 自己的图标（bin/build-icons.ps1 从各自安装目录抠出来的）
+    const icon = /^\/icon\/([a-z0-9-]+)\.png$/.exec(req.url ?? '')
+    if (icon) {
+      const file = path.join(root, 'icons', `${icon[1]}.png`)
+      try {
+        const buf = fs.readFileSync(file)
+        res.setHeader('Content-Type', 'image/png')
+        res.setHeader('Cache-Control', 'public, max-age=86400')
+        res.end(buf)
+      } catch {
+        res.statusCode = 404
+        res.end('{"error":"no icon"}')
+      }
+      return
+    }
+
     if (!(req.url ?? '').startsWith('/status')) {
       res.statusCode = 404
       res.end('{"error":"not found"}')

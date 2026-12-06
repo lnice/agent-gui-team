@@ -272,6 +272,77 @@ function stageG(text) {
 }
 
 /**
+ * 补丁 H：本地 Agent 列表里，「Agent GUI」那几行用各份 GUI 自己的图标
+ * 图标由 bin/build-icons.ps1 从各自安装目录抠出来，插件状态口开 /icon/<id>.png 提供。
+ * 读不到就退回原来的首字母方块，不影响别的行为。
+ */
+function stageH(text) {
+  const NEW_HELPER = [
+    'var GUI_ICON_IDS = [["workbuddy-ai","workbuddy-ai"],["workbuddy","workbuddy"],["qwenwork","qwenwork"],["trae-intl","trae-intl"],["trae","trae"],["qoder","qoder"],["zcode","zcode"],["miaoshou","miaoshou"],["stepcode","stepcode"]];',
+    'var __guiIconSrc = {};',
+    'function __guiIconId(route) {',
+    '  var probe = String(route || "").replace("local-acp:", "");',
+    '  for (var i = 0; i < GUI_ICON_IDS.length; i++) { if (probe.indexOf(GUI_ICON_IDS[i][0]) >= 0) return GUI_ICON_IDS[i][1]; }',
+    '  return "";',
+    '}',
+    '',
+  ].join('\n')
+
+  // 图标走 data: URL：dsh-app:// 页面里直接 <img src="http://127.0.0.1:..."> 加载不出来（fetch 能，img 不行），
+  // 所以先 fetch 成 blob 再转 data URL，只取一次，后面都用缓存。
+  const NEW_LOGO = [
+    '  var guiId = __guiIconId(route);',
+    '  var iconState = (0, import_react33.useState)((guiId && __guiIconSrc[guiId]) || "");',
+    '  var iconUrl = iconState[0], setIconUrl = iconState[1];',
+    '  (0, import_react33.useEffect)(function () {',
+    '    if (!guiId) return;',
+    '    if (__guiIconSrc[guiId]) { if (iconUrl !== __guiIconSrc[guiId]) setIconUrl(__guiIconSrc[guiId]); return; }',
+    '    var alive = true;',
+    '    fetch("http://127.0.0.1:45231/icon/" + guiId + ".png").then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {',
+    '      if (!b || !alive) return;',
+    '      var fr = new FileReader();',
+    '      fr.onload = function () { __guiIconSrc[guiId] = fr.result; if (alive) setIconUrl(fr.result); };',
+    '      fr.readAsDataURL(b);',
+    '    }).catch(function () {});',
+    '    return function () { alive = false; };',
+    '  }, [guiId]);',
+    '  if (guiId && iconUrl) {',
+    '    return (0, import_react33.createElement)("img", { className: className, src: iconUrl, width: size, height: size, alt: "" });',
+    '  }',
+  ].join('\n')
+
+  // 老版本（直接挂 http 地址）要升级成 data URL 版本
+  const OLD_LOGO = [
+    '  var guiId = __guiIconId(route);',
+    '  var iconState = (0, import_react33.useState)(true);',
+    '  var iconOk = iconState[0], setIconOk = iconState[1];',
+    '  if (guiId && iconOk) {',
+    '    return (0, import_react33.createElement)("img", { className: className, src: "http://127.0.0.1:45231/icon/" + guiId + ".png", width: size, height: size, alt: "", loading: "lazy", onError: function () { setIconOk(false); } });',
+    '  }',
+  ].join('\n')
+  // 早先版本漏了缓存声明（__guiIconSrc），补上，否则 AgentLogo 一渲染就 ReferenceError
+  const repairCache = (t) =>
+    t.includes('__guiIconId') && !t.includes('var __guiIconSrc')
+      ? t.replace(/(var GUI_ICON_IDS = \[[^\n]*\n)/, '$1var __guiIconSrc = {};\n')
+      : t
+
+  if (text.includes(OLD_LOGO)) return { text: repairCache(text.split(OLD_LOGO).join(NEW_LOGO)), applied: true, note: '升级为 data URL' }
+
+  if (text.includes('__guiIconId')) {
+    const fixed = repairCache(text)
+    return { text: fixed, applied: fixed !== text, note: fixed !== text ? '补上 __guiIconSrc 声明' : '已有 __guiIconId' }
+  }
+  const SIG = 'function AgentLogo({ route, name = "", size = 28, className = "bt-cli-logo" }) {'
+  const LOGO = '  const logo = agentAvatar(route)?.image;'
+  if (count(text, SIG) !== 1) return { text, applied: false, error: `锚点不对：AgentLogo 出现 ${count(text, SIG)} 次` }
+  if (count(text, LOGO) !== 1) return { text, applied: false, error: `锚点不对：agentAvatar 那行出现 ${count(text, LOGO)} 次` }
+
+  let next = text.replace(SIG, `${NEW_HELPER}${SIG}\n${NEW_LOGO}`)
+  if (!next.includes('__guiIconId') || next === text) return { text, applied: false, error: '改写没生效（GUI 图标）' }
+  return { text: next, applied: true }
+}
+
+/**
  * 补丁 E：登录状态文案按 signedIn 判定
  * 补丁 C 只看了 ok（连得上 GUI），Qoder 未登录但连得上，会误显示「已登录」。
  */
@@ -291,6 +362,7 @@ if (dryRun) {
   const e = stageE(d.text)
   const f = stageF(e.text)
   const g = stageG(f.text)
+  const h = stageH(g.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
   process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
@@ -298,11 +370,12 @@ if (dryRun) {
   process.stdout.write(`补丁 E（未登录显示「未登录」）：${e.error ?? (e.applied ? '会改' : e.note)}\n`)
   process.stdout.write(`补丁 F（新四份 GUI 归组）：${f.error ?? (f.applied ? '会改' : f.note)}\n`)
   process.stdout.write(`补丁 G（千问办公归组）：${g.error ?? (g.applied ? '会改' : g.note)}\n`)
+  process.stdout.write(`补丁 H（GUI 图标）：${h.error ?? (h.applied ? '会改' : h.note)}\n`)
   process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['H（GUI 图标）', stageH]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)
@@ -323,3 +396,4 @@ fs.copyFileSync(file, backup)
 fs.writeFileSync(file, text)
 process.stdout.write(`已改写 ${file}\n本次打上：${steps.join('、')}\n备份：${path.basename(backup)}\n`)
 process.stdout.write('重启 DSH 后生效。\n')
+

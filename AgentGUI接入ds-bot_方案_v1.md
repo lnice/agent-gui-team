@@ -696,3 +696,10 @@ Croli（停在 `croli-app://app/login` 登录页）、quickwork（AWS Quick）�
 - 真机：直投「千问通道已通」→ 原样回；走 ACP 投「千问已接入」→ 回「千问已接入」，上报 15 个模型
 - 接线：targets 九条、兜底模型清单、ENTRIES 九条、界面补丁 G（`qwenwork|千问` 归组）
 - 单测：`node test/qwenwork-test.mjs` 6 组断言全通过
+
+## 15. 图标（2026-12-06）
+
+- `bin/build-icons.ps1` 从各 GUI 安装目录抠图标（png → ico → exe 内嵌 256px），输出 `$DSH_HOME/agent-team/icons/<id>.png`
+- 状态口新增 `GET /icon/<id>.png`
+- 界面补丁 H：`AgentLogo` 按 route 认 GUI → fetch 成 data URL 再渲染（`dsh-app://` 里直接挂 http 图片会被拒）
+- 换机器/升级 GUI 后重跑：`pwsh -File bin/build-icons.ps1 -Force`
