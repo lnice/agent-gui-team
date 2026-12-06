@@ -16,6 +16,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 
 const VERSION = '0.1.0'
@@ -54,6 +55,13 @@ export function promptTextOf(prompt) {
  */
 export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy', models = [], readCurrentModel }) {
   const send = message => write(message)
+
+  // 排查用：ds-bot 每个会话报上来的 cwd 记一行（协议里没有其它地方能看）
+  const cwdTrace = (kind, acpId, got, used) => {
+    try {
+      fs.appendFileSync(path.join(os.tmpdir(), 'agent-gui-acp-cwd.log'), `${new Date().toISOString()} ${kind} ${acpId} got=${got ?? '(none)'} used=${used}\n`)
+    } catch {}
+  }
   const reply = (id, result) => send({ jsonrpc: '2.0', id, result })
   const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } })
   const notify = (method, params) => send({ jsonrpc: '2.0', method, params })
@@ -92,6 +100,14 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     await ensureConversation(acpId, entry.cwd)
     // ACP 没有独立的 system 通道：ds-bot 会把团队指令、Bot 身份和本轮消息一起
     // 拼进这次 prompt 的文字里，所以这里原样交给 GUI，不再套我们自己的抬头。
+    // GUI 不吃 system 通道：这条会话的第一条消息先带上「工作目录 + 权限」约束，
+    // 之后不再重复（换模式会重启 ACP 会话，新会话会重新带一次）。
+    let outText = text
+    if (!entry.scoped) {
+      entry.scoped = true
+      const note = scopeNote(entry)
+      if (note) outText = `${note}\n\n${text}`
+    }
     // 排查用：AGENT_GUI_PROMPT_DUMP=<目录> 时把每次真实发出去的文字落盘（默认关）
     const dumpDir = process.env.AGENT_GUI_PROMPT_DUMP
     if (dumpDir) {
@@ -101,14 +117,6 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       } catch (error) {
         log(`prompt 落盘失败：${error?.message ?? error}`)
       }
-    }
-    // GUI 不吃 system 通道：这条会话的第一条消息先带上「工作目录 + 权限」约束，
-    // 之后不再重复（换模式会重启 ACP 会话，新会话会重新带一次）。
-    let outText = text
-    if (!entry.scoped) {
-      entry.scoped = true
-      const note = scopeNote(entry)
-      if (note) outText = `${note}\n\n${text}`
     }
 
     let res
@@ -121,7 +129,7 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     }
 
     // 先告诉它这张卡现在叫什么，再流式吐字
-    if (res.conversationLabel) sessions.set(acpId, res.conversationLabel)
+    if (res.conversationLabel) sessions.set(acpId, res.conversationLabel, live.get(acpId)?.cwd)
     for (const piece of chunkText(res.text)) {
       if (signal?.aborted) break
       notify('session/update', {
@@ -197,6 +205,7 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     async 'session/new'(params) {
       const acpId = `gui-${randomUUID()}`
       live.set(acpId, { label: '', cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '', modeId: DEFAULT_MODE, scoped: false })
+      cwdTrace('new', acpId, params?.cwd, params?.cwd ?? defaultCwd)
       log(`新会话 ${acpId}（cwd=${params?.cwd ?? defaultCwd}）`)
       return { sessionId: acpId, modes: modesPayload(DEFAULT_MODE), models: modelPayload(await currentModelIdSafe()) }
     },
@@ -206,8 +215,12 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       if (!acpId) throw rpcError(-32602, 'sessionId is required')
       const known = sessions.get(acpId)
       if (!known) throw rpcError(-32002, `Unknown session ${acpId}`)
-      live.set(acpId, { label: known.label, cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '', modeId: DEFAULT_MODE, scoped: false })
-      log(`恢复会话 ${acpId} → 「${known.label}」`)
+      // ds-bot 恢复会话时可能不再带 cwd：先用手上记下的，再退回默认，不能一恢复就把
+      // 工作目录重置成 ACP 进程自己的目录（那样 Bot 会一直报旧路径）。
+      const cwd = params?.cwd || known.cwd || defaultCwd
+      live.set(acpId, { label: known.label, cwd, controller: null, modelId: '', modeId: DEFAULT_MODE, scoped: false })
+      cwdTrace('load', acpId, params?.cwd, cwd)
+      log(`恢复会话 ${acpId} → 「${known.label}」（cwd=${cwd}${params?.cwd ? '' : '，恢复未带 cwd'}）`)
       return { modes: modesPayload(DEFAULT_MODE), models: modelPayload(await currentModelIdSafe()) }
     },
 

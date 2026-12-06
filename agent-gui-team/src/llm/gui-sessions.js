@@ -18,7 +18,8 @@ export function readMap(root) {
     const out = {}
     for (const [k, v] of Object.entries(raw)) {
       if (typeof k === 'string' && k && v && typeof v === 'object' && typeof v.label === 'string') {
-        out[k] = { label: v.label, at: Number(v.at) || 0 }
+        // cwd 一起存：ds-bot 恢复会话时不一定再带一次，丢了就只能猜
+        out[k] = { label: v.label, cwd: typeof v.cwd === 'string' && v.cwd ? v.cwd : '', at: Number(v.at) || 0 }
       }
     }
     return out
@@ -39,10 +40,12 @@ export function createSessionMap(root) {
   const load = () => (cache ??= readMap(root))
   return {
     get: sessionId => (sessionId ? load()[sessionId] : undefined),
-    set(sessionId, label) {
+    set(sessionId, label, cwd) {
       if (!sessionId || !label) return
       const map = load()
-      map[sessionId] = { label, at: Date.now() }
+      // cwd 传空时保留上一次记下的，别被一次"没带参数的恢复"抹掉
+      const keep = typeof cwd === 'string' && cwd ? cwd : (map[sessionId]?.cwd ?? '')
+      map[sessionId] = { label, cwd: keep, at: Date.now() }
       writeMap(root, map)
       cache = map
     },
