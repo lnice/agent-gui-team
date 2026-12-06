@@ -8,10 +8,10 @@
  *
  *   node bin/gui-launch.mjs                 # 默认 WorkBuddy
  *   node bin/gui-launch.mjs --gui workbuddy-ai
- *   node bin/gui-launch.mjs --check         # 只检查，不启动
+ *   node bin/gui-launch.mjs --check         # 只检查，不启动（不带 --gui 就三份都查）
  */
 import { spawn, execFileSync } from 'node:child_process'
-import { resolveTarget } from '../src/drivers/targets.js'
+import { resolveTarget, GUI_TARGETS } from '../src/drivers/targets.js'
 
 const argv = process.argv.slice(2)
 const argOf = (name, fallback) => {
@@ -19,6 +19,24 @@ const argOf = (name, fallback) => {
   return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback
 }
 const checkOnly = argv.includes('--check')
+
+/** 查一个 target 的调试口通不通 */
+async function portAlive(target) {
+  try {
+    const res = await fetch(`http://127.0.0.1:${target.port}/json/version`, { signal: AbortSignal.timeout(2500) })
+    return res.ok
+  } catch { return false }
+}
+
+if (checkOnly && !argv.includes('--gui')) {
+  let bad = 0
+  for (const t of Object.values(GUI_TARGETS)) {
+    const ok = await portAlive(t)
+    if (!ok) bad += 1
+    console.log(`${ok ? '● 通' : '○ 断'}  ${t.name.padEnd(12)} ${t.port}${ok ? '' : `   → node bin/gui-launch.mjs --gui ${t.id}`}`)
+  }
+  process.exit(bad === 0 ? 0 : 1)
+}
 
 const target = resolveTarget(argOf('gui', 'workbuddy'))
 const base = `http://127.0.0.1:${target.port}`

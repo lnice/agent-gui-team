@@ -75,7 +75,7 @@ const GROUPS = [
   '  var isGui = function (a) {',
   '    var name = String((a && a.name) || "");',
   '    var route = String((a && a.route) || "");',
-  '    return /workbuddy|agent gui/i.test(name) || route.indexOf("agent-workbuddy") >= 0;',
+  '    return /workbuddy|agent gui|trae/i.test(name) || /agent-workbuddy|agent-trae/.test(route);',
   '  };',
   '  var gui = all.filter(isGui);',
   '  var rest = all.filter(function (a) { return !isGui(a); });',

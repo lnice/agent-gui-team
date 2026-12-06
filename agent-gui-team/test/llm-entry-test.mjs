@@ -80,7 +80,7 @@ assert.ok(row, 'cordis.patch.yml 应包含 agent-gui-llm 行')
 assert.equal(row.name, 'agent-gui-team/llm')
 assert.deepEqual(row.inject, ['llm'])
 assert.equal(row.config.port, 9222)
-assert.deepEqual(row.config.targets, ['workbuddy', 'workbuddy-ai'], '两份 GUI 都要挂上')
+assert.deepEqual(row.config.targets, ['workbuddy', 'workbuddy-ai', 'trae'], '三份 GUI 都要挂上')
 assert.equal(typeof row.config.maxTaskMinutes, 'number')
 
 // 插件本体那一行没被破坏
@@ -108,3 +108,4 @@ assert.deepEqual(chans.map(c => c.gui), ['workbuddy', 'workbuddy-ai'])
 }
 
 console.log('LLM 入口：导出、注入、路由注册、注册期元数据校验、卸载释放、patch 配置行——全通过。')
+

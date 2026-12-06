@@ -17,6 +17,7 @@ export const GUI_TARGETS = {
     match: 'WorkBuddy',
     exe: 'C:\\Program Files\\WorkBuddy\\WorkBuddy.exe',
     process: 'WorkBuddy-app',
+    driver: 'workbuddy-chat',
   },
   'workbuddy-ai': {
     id: 'workbuddy-ai',
@@ -25,6 +26,19 @@ export const GUI_TARGETS = {
     match: 'WorkBuddy',
     exe: 'C:\\Program Files\\WorkBuddyAI\\WorkBuddyAI.exe',
     process: 'WorkBuddyAI-app',
+    driver: 'workbuddy-chat',
+  },
+  // Trae CN：VS Code 系的 AI IDE，界面和 WorkBuddy 完全不同，走自己的驱动。
+  // 免费模型 Kuka-T 常年在排队（实测 4000+ 位），默认切到便宜的 DeepSeek-V4.1-Flash。
+  trae: {
+    id: 'trae',
+    name: 'Trae CN',
+    port: 9224,
+    match: 'TRAE',
+    exe: 'C:\\Users\\99342\\AppData\\Local\\Programs\\Trae CN\\Trae CN.exe',
+    process: 'Trae CN',
+    driver: 'trae-chat',
+    model: 'DeepSeek-V4.1-Flash',
   },
 }
 

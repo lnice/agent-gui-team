@@ -47,7 +47,7 @@ export function promptTextOf(prompt) {
  * @param {Function} [deps.log]
  * @param {string} [deps.cwd]     默认工作目录（ACP 每会话会给 cwd，这里只做记录）
  */
-export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd() }) {
+export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy GUI' }) {
   const send = message => write(message)
   const reply = (id, result) => send({ jsonrpc: '2.0', id, result })
   const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } })
@@ -112,7 +112,7 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
           mcpCapabilities: { http: false, sse: false },
           sessionCapabilities: { close: {} },
         },
-        agentInfo: { name: 'WorkBuddy GUI', version: VERSION },
+        agentInfo: { name: agentName, version: VERSION },
       }
     },
 

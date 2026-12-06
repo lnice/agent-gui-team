@@ -351,3 +351,45 @@ node bin/gui-launch.mjs --check --gui workbuddy-ai   # 只看有没有开
 
 **上下文隔离**：同一个 Bot 在两份 GUI 里各有一张会话卡，映射键是 `guiId::sessionId`
 （`gui-sessions.json`），互不抢卡；写锁也按 GUI 分开，两个窗口可以同时干活。
+
+## 第三份 GUI：Trae CN（2026-12-06）
+
+| GUI | 安装目录 | 调试口 | 模型 id / 通道 | 驱动 |
+| --- | --- | --- | --- | --- |
+| Trae CN | `C:\Users\99342\AppData\Local\Programs\Trae CN` | 9224 | `trae` | `src/drivers/trae-chat.js` |
+
+Trae CN（1.107.1 / Electron 39）是 VS Code 系的 AI IDE，界面和 WorkBuddy 完全不同，
+所以单独写了驱动；对上层（LLM 适配器 / ACP）接口和 `workbuddy-chat` 一模一样。
+
+```powershell
+node bin/gui-launch.mjs --gui trae            # 冷启动带 9224
+node bin/gui-launch.mjs --check               # 三份一起体检（不带 --gui 就全查）
+node bin/install-dsbot-agent.mjs              # 三条一起登记进「本地 Agent › Agent GUI」
+```
+
+**模型**：默认切到 `DeepSeek-V4.1-Flash`（0.06x，便宜、不排队）。免费模型 `Kuka-T` 常年在排队
+（实测"排在 4280 位"），别用。每轮会消耗账户积分，驱动只在当前不是这款时才去点下拉框。
+
+**回答取法**：Trae 的回答不是聊天气泡，是任务计划里的完成卡 ——
+只认 `[data-item-type="plan-item:toolcall"][data-toolcall-type="finish"]` 里的 `.markdown-renderer`，
+运行中看 `[data-item-type="task:tail"]`（界面上就是"思考中"）。
+
+### 最大的坑：窗口最小化时列表不渲染
+
+Trae 的会话列表是虚拟列表，窗口最小化/被挡住时 `document.visibilityState === 'hidden'`，
+**消息其实已经发出去了、模型也已经答了、积分也扣了，但 DOM 里一条 `.turn` 都不渲染**。
+表现：`ask()` 成功插入、成功点了发送，然后一直读不到回答，最后返回"（Trae 没有返回文字…）"，
+界面上那个任务还是空白的。这不是发送失败，是"看不见"。
+
+改法：投递前先 `ensureVisible()` —— 不是 `visible` 就用 `src/drivers/win-focus.js` 把窗口
+恢复并提到前台（Windows API），等到 `visibilityState === 'visible'` 再发；投递后 8 秒还没动静
+也会再亮一次窗口。副作用是每轮会把这个 IDE 窗口切到前面来，介意的机器可以不放最小化。
+
+### 其它踩过的坑
+
+- 模型下拉是虚拟滚动，不先 `scrollIntoView({block:'center'})` 直接按坐标点会点到窗口外面
+- `Emulation.setDeviceMetricsOverride` 改了视口尺寸也没用，隐藏就是隐藏，只能把窗口亮出来
+- 新建任务后编辑框的几何是新的，点之前要重新取一次坐标
+
+新增测试：`test/trae-test.mjs`（清洗 / 标题匹配 / 目标表 / 驱动工厂）、
+`test/live-acp.mjs`（真机，`ACP_ARGS='--gui trae'`）。

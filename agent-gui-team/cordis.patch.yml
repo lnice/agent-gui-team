@@ -93,10 +93,11 @@
       name: 'agent-gui-team/llm'
       inject: [llm]
       config:
-        # 要挂哪几份 GUI：模型选择器里每一份各占一个模型（workbuddy / workbuddy-ai）
+        # 要挂哪几份 GUI：模型选择器里每一份各占一个模型（workbuddy / workbuddy-ai / trae）
         targets:
           - workbuddy
           - workbuddy-ai
+          - trae
         # 老写法（只挂 WorkBuddy 时用）：调试端口
         port: 9222
         # 单轮对话超时（分钟）

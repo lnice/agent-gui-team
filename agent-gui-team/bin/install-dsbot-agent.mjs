@@ -38,6 +38,7 @@ const GROUP_NEW = '"Custom agents": "已接入 Agent GUI"'
 const ENTRIES = [
   { gui: 'workbuddy', name: 'WorkBuddy GUI', args: [] },
   { gui: 'workbuddy-ai', name: 'WorkBuddy AI GUI', args: ['--gui', 'workbuddy-ai'] },
+  { gui: 'trae', name: 'Trae CN', args: ['--gui', 'trae'] },
 ]
 
 const argv = process.argv.slice(2)

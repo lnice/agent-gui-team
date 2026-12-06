@@ -536,3 +536,90 @@ Electron 单实例：应用已经在跑时再双击，新参数被丢掉，只�
 - `CHAT_PORT=9223 node test/live-two-bots.mjs` → A 记青柠、B 回答"不知道"，两张卡标题各自落盘。
 - 离线：`llm-adapter-test`（多 GUI 模型目录/会话分家/并行）、`llm-entry-test`（配置行 + 两条通道）、
   `config-schema-test` 全通过。
+
+## 12. 接入第三份 GUI：Trae CN（2026-12-06）
+
+### 12.1 为什么不能复用 WorkBuddy 的驱动
+
+`C:\Users\99342\AppData\Local\Programs\Trae CN\Trae CN.exe`（TraeCN 1.107.1 / Electron 39 /
+Chrome 142）是 VS Code 系的 AI IDE，页面 title 是 `TRAE CN - Agent`，界面是"任务 + 计划条目"，
+和 WorkBuddy 的聊天气泡毫无相似之处。选择器、回答结构、会话模型全不一样，只能另写一驱动
+（`src/drivers/trae-chat.js`），对外接口保持 `read / ask / newConversation / openConversation` 不变。
+
+### 12.2 摸出来的桩
+
+| 用途 | 选择器 |
+| --- | --- |
+| 输入框 | `[contenteditable="true"].chat-input-v2-input-box-editable`（必须 `Input.insertText`） |
+| 发送 | `button.chat-input-v2-send-button` |
+| 新建任务 | `button[aria-label="新建任务"]` |
+| 任务行 | `.taskItem`（标题 `.taskText`，选中态含 `taskItemSelected`） |
+| 一轮消息 | `.turn` |
+| 运行中 | `[data-item-type="task:tail"]`（界面上是"思考中"） |
+| 回答 | `[data-item-type="plan-item:toolcall"][data-toolcall-type="finish"]` 里的 `.markdown-renderer` |
+| 排队提醒 | `[data-item-type="agent:notification"]` |
+| 模型 | `.core-model-select-trigger` → `.core-model-select-model-item`（虚拟滚动） |
+
+回答只认 `finish` 那条完成卡：中间还有一排 `plan-item` 是工具调用，不能当成正文。
+
+### 12.3 模型：为什么不用免费的
+
+免费模型 `Kuka-T` 常年排队，实测直接弹"当前模型请求量较高，你目前排在 4280 位"。
+改用 `DeepSeek-V4.1-Flash`（0.06x 折扣），一次问答 3–5 秒，稳定不排队；
+代价是每轮消耗账户积分（界面上显示剩余 1,38x 免费额度）。驱动只在当前模型不是它时才去点下拉，
+不会每轮都动。
+
+模型下拉是虚拟滚动：只按坐标点会点到窗口外，必须先 `scrollIntoView({block:'center'})` 再重新取
+`getBoundingClientRect` 点一次 —— 这是实测唯一可靠的点法。
+
+### 12.4 最大的坑：窗口不可见时列表不渲染（不是发送失败）
+
+现象：首轮问答正常，之后每次 `ask()` 都"插入成功、点发送成功"，但 Trae 不产生新的 `.turn`，
+任务列表里冒出一个空标题任务，界面停在旧任务上空白一片，最后只能返回兜底文案。
+
+排查过程（都是真机做的）：
+
+1. CLI 单独跑 `initialize` 正常，`agentInfo.name = "Trae CN"`，说明 ACP 层没问题；
+2. 手工用 CDP 点输入框、`insertText`、点发送 —— 同样"没反应"；
+3. 换 `Emulation.setDeviceMetricsOverride` 强制视口尺寸 —— 依旧 0 条；
+4. 把 Trae 窗口 `SetForegroundWindow` 提到前台再看 —— 内容全在，连之前"失败"那几轮的回答都在，
+   账户积分也确实扣了。
+
+结论：**Trae 的会话列表是虚拟列表，`document.visibilityState === 'hidden'`（窗口最小化/被遮挡）时
+高度算成 0，一条都不挂载**。消息早已发出、模型早已答完，只是读不到。
+
+改法（`src/drivers/win-focus.js` + `trae-chat.js` 的 `ensureVisible()`）：
+
+- `ask()` 一进来先看 `visibilityState`，不是 `visible` 就调 Windows API
+  （`ShowWindow` + `SetForegroundWindow`，按进程名找主窗口）把窗口亮出来，等到 `visible` 再投递；
+- 投递后 8 秒还没出现新 `.turn` 且窗口又不可见了，再亮一次；
+- 副作用：每轮会把这个 IDE 切到前台。这是"驱动一个 GUI 应用"的固有代价，已写进 README。
+
+### 12.5 改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/drivers/targets.js` | 新增 `trae` 目标（9224 / `TRAE` / 进程 `Trae CN` / `driver: trae-chat`） |
+| `src/drivers/trae-chat.js` | 新增：Trae 驱动（含 `ensureModel` / `ensureVisible`） |
+| `src/drivers/chat-factory.js` | 按 target 的 `driver` 字段选 `workbuddy-chat` / `trae-chat` |
+| `src/drivers/win-focus.js` | 新增：把指定进程的主窗口恢复并提到前台 |
+| `bin/gui-launch.mjs` | `--check` 不带 `--gui` 时三份一起体检 |
+| `bin/install-dsbot-agent.mjs` | `ENTRIES` 三条 |
+| `cordis.patch.yml` | `targets: [workbuddy, workbuddy-ai, trae]` |
+| `ds-bot/client.js` 补丁 | 分组判定扩到 `/workbuddy|agent gui|trae/i` + `/agent-workbuddy|agent-trae/` |
+
+### 12.6 验证（真机）
+
+- `node bin/gui-launch.mjs --check` → WorkBuddy ● / WorkBuddy AI ● / Trae CN ●（三个端口都在）
+- `node test/probe-trae-ask.mjs` → `{"text":"Trae 驱动自检通过。"}`，5.8 秒
+- `ACP_ARGS='--gui trae' node test/live-acp.mjs` → 握手 `Trae CN`、新会话、`"ACP 通道已通。"`、`end_turn`
+- 同会话两轮 → 第二轮答"你上一句说：「只回一句话：第一轮。不要写文件。」"，上下文没串
+- `bin/workbuddy-gui.cmd --gui trae`（也就是 ds-bot 登记的那条命令）→ `initialize` 正常返回
+- 离线：`trae-test` / `llm-adapter-test` / `reply-extract-test` / `match-card-test` /
+  `config-schema-test` / `llm-entry-test` / `host-smoke` 全绿
+
+### 12.7 登记与重启
+
+`state.json` 的 `localAgents.custom` 现在是三条（WorkBuddy GUI / WorkBuddy AI GUI / Trae CN），
+DSH 未退出时拒绝写入，所以顺序是：退出 DSH → `node bin/install-dsbot-agent.mjs` → 启动 DSH。
+`targets` 里新增的 `trae` 也要重启 DSH 才会出现在模型选择器里。

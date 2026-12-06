@@ -12,7 +12,7 @@
  */
 import { createGuiAdapter, ROUTE } from './src/llm/adapter.js'
 import { createSessionMap } from './src/llm/gui-sessions.js'
-import { createChatGui } from './src/drivers/workbuddy-chat.js'
+import { createChatFor } from './src/drivers/chat-factory.js'
 import { resolveTarget } from './src/drivers/targets.js'
 import { resolveRoot } from './src/core/paths.js'
 
@@ -35,7 +35,7 @@ function buildChats(config = {}) {
     const spec = typeof item === 'string' ? { id: item } : (item || {})
     const base = resolveTarget(spec.id)
     const port = Number(spec.port ?? base.port)
-    chats[base.id] = createChatGui({ port, match: spec.match ?? base.match })
+    chats[base.id] = createChatFor(base.id, { port, match: spec.match ?? base.match })
   }
   return chats
 }

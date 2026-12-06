@@ -14,7 +14,7 @@
 import process from 'node:process'
 import { serveAcp } from '../src/acp/server.js'
 import { createSessionMap } from '../src/llm/gui-sessions.js'
-import { createChatGui } from '../src/drivers/workbuddy-chat.js'
+import { createChatFor } from '../src/drivers/chat-factory.js'
 import { resolveTarget } from '../src/drivers/targets.js'
 import { resolveRoot } from '../src/core/paths.js'
 
@@ -34,7 +34,7 @@ const sessions = createSessionMap(root)
 // 调试日志只写 stderr：stdout 是协议通道，混一个字都会让 ds-bot 解析失败
 const log = message => process.stderr.write(`[${target.id}] ${message}\n`)
 
-const chat = createChatGui({ port, match })
+const chat = createChatFor(target.id, { port, match })
 
 // 先确认窗口在，不在就立刻失败，别让 ds-bot 等 20 分钟
 try {
@@ -46,6 +46,6 @@ try {
 }
 
 log(`ACP 就绪（${target.name}@${port}），会话映射：${root}`)
-serveAcp({ input: process.stdin, output: process.stdout, chat, sessions, log })
+serveAcp({ input: process.stdin, output: process.stdout, chat, sessions, log, agentName: target.name })
 
 process.stdin.on('end', () => { chat.close(); process.exit(0) })
