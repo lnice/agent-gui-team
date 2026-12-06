@@ -11,4 +11,4 @@ rem node: use the absolute path, fall back to plain "node".
 setlocal
 set "NODE_EXE=C:\Program Files\nodejs\node.exe"
 if not exist "%NODE_EXE%" set "NODE_EXE=node"
-"%NODE_EXE%" "%~dp0workbuddy-acp.mjs" %*
+"%NODE_EXE%" "%~dp0agent-acp.mjs" %*

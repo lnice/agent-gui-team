@@ -306,7 +306,7 @@ C:\Enter\dsh-plugins\dsbot-gui-patch\
 
 ```
 bin/agent-gui.cmd          ds-bot 要的"命令"（纯 ASCII，避免 cmd.exe 在中文代码页读坏注释）
- └ bin/workbuddy-acp.mjs       入口：确认窗口在 → 接 stdio
+ └ bin/agent-acp.mjs       入口：确认窗口在 → 接 stdio
     └ src/acp/server.js        ACP 服务端
        └ WorkBuddy 窗口里的对话
 ```
@@ -517,7 +517,7 @@ Electron 单实例：应用已经在跑时再双击，新参数被丢掉，只�
 | `src/llm/adapter.js` | 支持多 GUI：一份 GUI 一个模型 id、一个串行闸门；会话键 `guiId::sessionId` |
 | `llm.js` | 按 config `targets` 建多个 `createChatGui`，模型选择器各一条 |
 | `src/drivers/index.js` | 通道 `gui` 名可以是任意 target id（ch-02 → workbuddy-ai） |
-| `bin/workbuddy-acp.mjs` | 新增 `--gui`，两份各自一条「本地 Agent」登记 |
+| `bin/agent-acp.mjs` | 新增 `--gui`，两份各自一条「本地 Agent」登记 |
 | `bin/install-dsbot-agent.mjs` | 默认登记两条，`--only` 可只装一份 |
 | `cordis.patch.yml` | `targets: [workbuddy, workbuddy-ai]`；team.channels 增加 `ch-02` |
 

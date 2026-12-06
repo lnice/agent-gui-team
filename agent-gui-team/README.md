@@ -237,7 +237,7 @@ node test/live-two-bots.mjs      # 真机：两个 Bot 各说各话，验证上�
 
 ```
 bin/agent-gui.cmd        ← ds-bot 要的"命令"
-  └─ bin/workbuddy-acp.mjs   ← stdio 上跑 ACP
+  └─ bin/agent-acp.mjs   ← stdio 上跑 ACP
        └─ src/acp/server.js  ← initialize / session/new / session/load / session/prompt / cancel
             └─ WorkBuddy 窗口里的对话
 ```
@@ -536,7 +536,7 @@ ds-bot 升级会覆盖 `client.js`，升级后重跑一次就好；`--revert` �
 - `session/set_model` 记下"这个 ACP 会话要哪款"，非法 modelId 回 `-32602` 而不是静默吞掉。
 - `runPrompt()` 投递前先 `chat.ensureModel(那款的名字)`，已经在它上面就跳过。
 
-`bin/workbuddy-acp.mjs` 从 `gui-models.json` 展开本 GUI 的清单当 `availableModels`：
+`bin/agent-acp.mjs` 从 `gui-models.json` 展开本 GUI 的清单当 `availableModels`：
 `modelId` 用 slug（`deepseek-v4.1-flash`），`name` 就是界面上的名字（`DeepSeek-V4.1-Flash`）。
 清单是进程启动时读缓存，所以**刷完模型缓存要重开 Bot 会话**（或重启 DSH）；窗口没开也不影响列表。
 

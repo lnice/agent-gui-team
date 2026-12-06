@@ -306,7 +306,7 @@ ds-bot 给它某个 Bot 选上这个模型，那个 Bot 的回复就由 GUI 产�
 只认自己的引擎 + 用户加的 **ACP 兼容 CLI**。所以补了一层 ACP 服务端。
 
 - `bin/agent-gui.cmd`（纯 ASCII；写死 `C:\Program Files\nodejs\node.exe`，因为 ds-bot 用干净环境起 CLI）
-- `bin/workbuddy-acp.mjs`（确认窗口在 → 接 stdio）
+- `bin/agent-acp.mjs`（确认窗口在 → 接 stdio）
 - `src/acp/server.js`（`initialize` / `session/new` / `session/load` / `session/prompt` / `session/cancel`）
 - `bin/install-dsbot-agent.mjs`（写 `~/.dsh/bot/state.json` 的 `localAgents.custom[]`；要求 DSH 已退出；
   `--rename-group` 把分组标题改成「已接入 Agent GUI」，改 `ds-bot/client.js`，升级后要重跑）

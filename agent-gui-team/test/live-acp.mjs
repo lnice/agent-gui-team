@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 
-const child = spawn(process.execPath, [path.resolve('bin/workbuddy-acp.mjs'), ...(process.env.ACP_ARGS ?? '').split(' ').filter(Boolean)], { stdio: ['pipe', 'pipe', 'pipe'] })
+const child = spawn(process.execPath, [path.resolve('bin/agent-acp.mjs'), ...(process.env.ACP_ARGS ?? '').split(' ').filter(Boolean)], { stdio: ['pipe', 'pipe', 'pipe'] })
 child.stderr.setEncoding('utf8')
 child.stderr.on('data', d => process.stderr.write(`  [cli] ${d}`))
 

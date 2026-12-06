@@ -7,7 +7,7 @@ const acpPath = 'C:/Users/99342/.dsh/profiles/desktop/node_modules/ds-bot/src/ho
 const { modelsFromProbe } = await import(pathToFileURL(acpPath).href)
 
 const gui = process.argv[2] ?? 'trae'
-const child = spawn(process.execPath, [path.resolve('bin/workbuddy-acp.mjs'), '--gui', gui], { stdio: ['pipe', 'pipe', 'inherit'] })
+const child = spawn(process.execPath, [path.resolve('bin/agent-acp.mjs'), '--gui', gui], { stdio: ['pipe', 'pipe', 'inherit'] })
 let buf = ''
 const inbox = []
 const waiters = []

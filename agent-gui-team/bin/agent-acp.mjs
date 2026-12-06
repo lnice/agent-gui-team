@@ -5,11 +5,11 @@
  * ds-bot 用这个命令起进程，然后通过 stdin/stdout 说 ACP；我们把它翻译成
  * 某个 GUI 窗口里的对话。窗口没开就直接报错（ds-bot 会把 stderr 带进错误信息）。
  *
- *   node bin/workbuddy-acp.mjs                      # 默认 WorkBuddy（9222）
- *   node bin/workbuddy-acp.mjs --gui workbuddy-ai   # WorkBuddy AI（9223）
+ *   node bin/agent-acp.mjs                      # 默认 WorkBuddy（9222）
+ *   node bin/agent-acp.mjs --gui loomy           # 讯飞 Loomy（9231）
  *
- * 两套注册：ds-bot 的「创建 Bot › 本地 Agent › Agent GUI」里就是两条，
- * 各自带 --gui 参数，互不影响。
+ * 一份 GUI 对应 ds-bot 里一条「本地 Agent › Agent GUI」登记，各自带 --gui 参数，
+ * 互不影响；登记用的命令壳是 bin/agent-gui.cmd（同样按 --gui 转发到这里）。
  */
 import process from 'node:process'
 import { serveAcp } from '../src/acp/server.js'
@@ -25,9 +25,12 @@ const argOf = (name, fallback) => {
   return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback
 }
 
-const target = resolveTarget(argOf('gui', process.env.WORKBUDDY_GUI ?? 'workbuddy'))
-const port = Number(argOf('port', process.env.WORKBUDDY_PORT ?? target.port))
-const match = argOf('match', process.env.WORKBUDDY_MATCH ?? target.match)
+// 环境变量兜底：AGENT_GUI_* 是现行名，WORKBUDDY_* 留着认老配置。
+const envOf = (name) => process.env[`AGENT_GUI_${name}`] ?? process.env[`WORKBUDDY_${name}`]
+
+const target = resolveTarget(argOf('gui', envOf('GUI') ?? 'workbuddy'))
+const port = Number(argOf('port', envOf('PORT') ?? target.port))
+const match = argOf('match', envOf('MATCH') ?? target.match)
 
 const root = resolveRoot(process.env)
 const sessions = createSessionMap(root)
