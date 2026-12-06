@@ -590,10 +590,23 @@ Chrome 142）是 VS Code 系的 AI IDE，页面 title 是 `TRAE CN - Agent`，�
 
 改法（`src/drivers/win-focus.js` + `trae-chat.js` 的 `ensureVisible()`）：
 
-- `ask()` 一进来先看 `visibilityState`，不是 `visible` 就调 Windows API
-  （`ShowWindow` + `SetForegroundWindow`，按进程名找主窗口）把窗口亮出来，等到 `visible` 再投递；
-- 投递后 8 秒还没出现新 `.turn` 且窗口又不可见了，再亮一次；
-- 副作用：每轮会把这个 IDE 切到前台。这是"驱动一个 GUI 应用"的固有代价，已写进 README。
+- `ask()` 一进来先看 `visibilityState`，不是 `visible` 就调 Windows API 把窗口恢复出来，
+  等到 `visible` 再投递；
+- 投递后 8 秒还没出现新 `.turn` 且窗口又不可见了，再恢复一次。
+
+**不抢焦点**：第一版用的是 `ShowWindow(SW_RESTORE) + SetForegroundWindow`，能用但每轮都
+把用户的窗口切走，很烦。改成 `SW_SHOWNOACTIVATE`（常量 4，只恢复尺寸、不激活）后，
+实测"Trae 最小化 → 跑完整一轮 ACP → 前台始终停在用户原来的 Chrome 上"，回答照常拿到。
+`SetForegroundWindow` 只在恢复后仍读不到（极少见，例如被全屏窗口压着）时才作为兜底。
+
+**启动参数**（`targets.js` 的 `args`，`gui-launch` 会带上）：
+`--disable-backgrounding-occluded-windows`、`--disable-renderer-backgrounding`、
+`--disable-background-timer-throttling`、`--disable-features=CalculateNativeWinOcclusion`。
+作用是被其它窗口盖住时不再被判成 `hidden`，省掉一次"恢复"；最小化仍然会是 `hidden`
+（这是 Chromium 的 Page Visibility 规定，改不掉），所以 `ensureVisible()` 还是必须留着。
+
+**顺带修的**：Trae 的页面标题会变成当前任务名，按 `TRAE` 匹配 target 会连不上；
+`connectPage` 改成"标题或 URL 包含"匹配、支持数组/正则，且启动瞬间 target 未注册时会重试。
 
 ### 12.5 改了什么
 

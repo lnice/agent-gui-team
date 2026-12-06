@@ -7,6 +7,8 @@
 
 const DEFAULT_PORT = 9222
 
+const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 async function httpJson(port, path) {
   const res = await fetch(`http://127.0.0.1:${port}${path}`)
   if (!res.ok) throw new Error(`CDP ${path} → HTTP ${res.status}`)
@@ -41,14 +43,26 @@ export async function waitForPort(port = DEFAULT_PORT, timeoutMs = 30_000) {
 
 /**
  * 连到一个页面 target。找不到时返回 null，让调用方决定报什么错。
- * @param {{port?:number, match?:string}} opts match 用于按 title 前缀挑页面
+ * @param {{port?:number, match?:string|string[]|RegExp}} opts
+ *   match 用来挑页面：字符串按"标题或 URL 包含"匹配；
+ *   Trae 的页面标题会变成当前任务名（不是固定 `TRAE CN - Agent`），所以允许传数组/
+ *   正则，并且永远兜底到第一个 file:// 页面（Electron 应用自己的窗口）。
  */
-export async function connectPage({ port = DEFAULT_PORT, match = 'WorkBuddy' } = {}) {
-  const targets = await listTargets(port)
-  const pages = targets.filter(t => t.type === 'page')
-  const hit = pages.find(t => String(t.title).includes(match))
-    ?? pages.find(t => String(t.url).startsWith('file://'))
-    ?? pages[0]
+export async function connectPage({ port = DEFAULT_PORT, match = 'WorkBuddy', retryMs = 8_000 } = {}) {
+  const patterns = (Array.isArray(match) ? match : [match]).filter(Boolean)
+  const hitOf = list => {
+    const pages = list.filter(t => t.type === 'page')
+    if (!pages.length) return null
+    const hit = pages.find(t => patterns.some(p => (p instanceof RegExp ? p : new RegExp(escapeRe(String(p)), 'i')).test(`${t.title} ${t.url}`)))
+    return hit ?? pages.find(t => String(t.url).startsWith('file://')) ?? pages[0]
+  }
+  let hit = hitOf(await listTargets(port))
+  // 应用刚起来时页面 target 可能还没注册，等一会儿再试
+  const deadline = Date.now() + retryMs
+  while (!hit && Date.now() < deadline) {
+    await new Promise(r => setTimeout(r, 500))
+    hit = hitOf(await listTargets(port).catch(() => []))
+  }
   if (!hit) return null
 
   const ws = new WebSocket(hit.webSocketDebuggerUrl)

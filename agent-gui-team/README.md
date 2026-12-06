@@ -382,8 +382,24 @@ Trae 的会话列表是虚拟列表，窗口最小化/被挡住时 `document.vis
 界面上那个任务还是空白的。这不是发送失败，是"看不见"。
 
 改法：投递前先 `ensureVisible()` —— 不是 `visible` 就用 `src/drivers/win-focus.js` 把窗口
-恢复并提到前台（Windows API），等到 `visibilityState === 'visible'` 再发；投递后 8 秒还没动静
-也会再亮一次窗口。副作用是每轮会把这个 IDE 窗口切到前面来，介意的机器可以不放最小化。
+**恢复出来但不抢焦点**（`SW_SHOWNOACTIVATE`），等到 `visibilityState === 'visible'` 再发；
+投递后 8 秒还没动静也会再恢复一次。只有恢复之后仍然读不到（极少见）才退一步提到前台。
+
+另外 `gui-launch` 给 Trae 冷启动时带了这几条，让"被别的窗口盖住"不算隐藏：
+
+```
+--disable-backgrounding-occluded-windows
+--disable-renderer-backgrounding
+--disable-background-timer-throttling
+--disable-features=CalculateNativeWinOcclusion
+```
+
+实测：Trae 最小化时跑一整轮 ACP（新会话 + 一问一答），前台窗口始终停在用户原来的 Chrome 上，
+不会被切走 —— 只是 Trae 从任务栏弹回来一个非活动窗口。
+
+还有一个连带修的坑：Trae 的页面 title 会变成当前任务名（不一定是 `TRAE CN - Agent`），
+按标题匹配 target 会连不上；`connectPage` 现在按"标题或 URL 包含"匹配、可传数组/正则，
+并且启动瞬间 target 还没注册时会等一会儿再连。
 
 ### 其它踩过的坑
 

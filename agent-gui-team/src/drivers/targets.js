@@ -39,6 +39,14 @@ export const GUI_TARGETS = {
     process: 'Trae CN',
     driver: 'trae-chat',
     model: 'DeepSeek-V4.1-Flash',
+    // 这三条是为了"窗口没在前台也能把新消息渲染出来"：
+    // 不关掉后台节流 / 遮挡检测，被盖住的窗口会被判定 hidden，虚拟列表一条都不挂载。
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
   },
 }
 

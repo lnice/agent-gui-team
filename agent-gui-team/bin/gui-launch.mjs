@@ -11,7 +11,7 @@
  *   node bin/gui-launch.mjs --check         # 只检查，不启动（不带 --gui 就三份都查）
  */
 import { spawn, execFileSync } from 'node:child_process'
-import { resolveTarget, GUI_TARGETS } from '../src/drivers/targets.js'
+import { resolveTarget, GUI_TARGETS, debugArgs } from '../src/drivers/targets.js'
 
 const argv = process.argv.slice(2)
 const argOf = (name, fallback) => {
@@ -76,8 +76,8 @@ if (running()) {
   await sleep(2500)
 }
 
-console.log(`启动 ${target.exe} --remote-debugging-port=${target.port}`)
-spawn(target.exe, [`--remote-debugging-port=${target.port}`], { detached: true, stdio: 'ignore' }).unref()
+console.log(`启动 ${target.exe} ${[...debugArgs(target), ...(target.args ?? [])].join(' ')}`)
+spawn(target.exe, [...debugArgs(target), ...(target.args ?? [])], { detached: true, stdio: 'ignore' }).unref()
 
 for (let i = 0; i < 60; i += 1) {
   await sleep(1000)

@@ -18,7 +18,7 @@
  * "任务计划条目"，还夹着工具调用；所以只认 toolcall-type=finish 的那条。
  */
 import { connectPage, waitForPort, until } from './cdp.js'
-import { focusWindow } from './win-focus.js'
+import { showWindow } from './win-focus.js'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -150,8 +150,12 @@ export function createTraeChat(options = {}) {
 
   async function ensureVisible() {
     if (await visible()) return true
-    focusWindow(cfg.process)
-    return until(visible, { timeoutMs: 8_000, intervalMs: 400 })
+    // 先"恢复但不抢焦点"，用户正在别的窗口打字时不会被打断
+    showWindow(cfg.process)
+    if (await until(visible, { timeoutMs: 4_000, intervalMs: 400 })) return true
+    // 还不行才退一步提到前台
+    showWindow(cfg.process, { activate: true })
+    return until(visible, { timeoutMs: 4_000, intervalMs: 400 })
   }
 
   const clickBox = async (box) => {
