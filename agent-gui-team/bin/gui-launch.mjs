@@ -20,10 +20,14 @@ const argOf = (name, fallback) => {
 }
 const checkOnly = argv.includes('--check')
 
-/** 查一个 target 的调试口通不通 */
+/**
+ * 查一个 target 的调试口通不通。
+ * 普通 Electron 认 /json/version；走主进程 inspector 的（Marvis）只认 /json/list。
+ */
 async function portAlive(target) {
+  const probe = target.devtools === 'inspect' ? '/json/list' : '/json/version'
   try {
-    const res = await fetch(`http://127.0.0.1:${target.port}/json/version`, { signal: AbortSignal.timeout(2500) })
+    const res = await fetch(`http://127.0.0.1:${target.port}${probe}`, { signal: AbortSignal.timeout(2500) })
     return res.ok
   } catch { return false }
 }
@@ -44,10 +48,7 @@ const base = `http://127.0.0.1:${target.port}`
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 async function alive() {
-  try {
-    const res = await fetch(`${base}/json/version`, { signal: AbortSignal.timeout(2500) })
-    return res.ok
-  } catch { return false }
+  return portAlive(target)
 }
 
 /** 认「这份实例」的进程：带 killBy 的只挑命令行含该片段的，别误杀同名主程序 */

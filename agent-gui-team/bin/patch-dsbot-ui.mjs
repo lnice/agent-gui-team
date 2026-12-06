@@ -380,6 +380,24 @@ function stageN(text) {
 }
 
 /**
+ * 补丁 O：Marvis（腾讯「马维斯」，marvis）也归进「Agent GUI」两组
+ * 在 N 的基础上再放宽一层，已打过就跳过。
+ */
+function stageO(text) {
+  const OLD_NAME = '/workbuddy|agent gui|trae|qoder|zcode|妙手|stepcode|qwenwork|千问|loomy|raccoon|小浣熊|qianwengo|minimax|orca|doubao/i'
+  const NEW_NAME = OLD_NAME.slice(0, -2) + '|marvis/i'
+  const OLD_ROUTE = '/agent-workbuddy|agent-trae|agent-qoder|agent-zcode|agent-miaoshou|agent-stepcode|agent-trae-intl|agent-qwenwork|agent-loomy|agent-raccoon|agent-qianwengo|agent-minimax|agent-orca|agent-doubao/'
+  const NEW_ROUTE = OLD_ROUTE.slice(0, -1) + '|agent-marvis/'
+  const GUESS_HEAD = 'probe.indexOf("doubao") >= 0 ? "doubao"'
+  const NEW_GUESS_HEAD = 'probe.indexOf("marvis") >= 0 ? "marvis" : probe.indexOf("doubao") >= 0 ? "doubao"'
+  const before = text
+  let next = text.split(OLD_NAME).join(NEW_NAME).split(OLD_ROUTE).join(NEW_ROUTE)
+  if (next.includes(GUESS_HEAD) && !next.includes('probe.indexOf("marvis")')) next = next.split(GUESS_HEAD).join(NEW_GUESS_HEAD)
+  if (next === before) return { text, applied: false, note: '已含 Marvis' }
+  return { text: next, applied: true }
+}
+
+/**
  * 补丁 H：本地 Agent 列表里，「Agent GUI」那几行用各份 GUI 自己的图标
  * 图标由 bin/build-icons.ps1 从各自安装目录抠出来，插件状态口开 /icon/<id>.png 提供。
  * 读不到就退回原来的首字母方块，不影响别的行为。
@@ -445,6 +463,7 @@ function stageH(text) {
     if (!fixed.includes('"minimax","minimax"')) fixed = fixed.replace(/(\["qianwengo","qianwengo"\],)/, '$1["minimax","minimax"],')
     if (!fixed.includes('"orca","orca"')) fixed = fixed.replace(/(\["minimax","minimax"\],)/, '$1["orca","orca"],')
     if (!fixed.includes('"doubao","doubao"')) fixed = fixed.replace(/(\["orca","orca"\],)/, '$1["doubao","doubao"],')
+    if (!fixed.includes('"marvis","marvis"')) fixed = fixed.replace(/(\["doubao","doubao"\],)/, '$1["marvis","marvis"],')
     const changed = fixed !== text
     return { text: fixed, applied: changed, note: changed ? '补上缓存声明 / 新 GUI 图标 id' : '已有 __guiIconId' }
   }
@@ -614,7 +633,8 @@ if (dryRun) {
   const l = stageL(k.text)
   const m = stageM(l.text)
   const n = stageN(m.text)
-  const p = stageP(n.text)
+  const o = stageO(n.text)
+  const p = stageP(o.text)
   const q = stageQ(p.text)
   const r = stageR(q.text)
   const h = stageH(r.text)
@@ -631,6 +651,7 @@ if (dryRun) {
   process.stdout.write(`补丁 L（MiniMax Code 归组）：${l.error ?? (l.applied ? '会改' : l.note)}\n`)
   process.stdout.write(`补丁 M（OrcaTerm 归组）：${m.error ?? (m.applied ? '会改' : m.note)}\n`)
   process.stdout.write(`补丁 N（豆包工作归组）：${n.error ?? (n.applied ? '会改' : n.note)}\n`)
+  process.stdout.write(`补丁 O（Marvis 归组）：${o.error ?? (o.applied ? '会改' : o.note)}\n`)
   process.stdout.write(`补丁 P（新建 Bot 用自带头像）：${p.error ?? (p.applied ? '会改' : p.note)}\n`)
   process.stdout.write(`补丁 Q（本地 Agent 也能选预设）：${q.error ?? (q.applied ? '会改' : q.note)}\n`)
   process.stdout.write(`补丁 R（Agent GUI 折叠 5 行）：${r.error ?? (r.applied ? '会改' : r.note)}\n`)
@@ -639,7 +660,7 @@ if (dryRun) {
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['P（新建 Bot 用自带头像）', stageP], ['Q（本地 Agent 也能选预设）', stageQ], ['R（Agent GUI 折叠 5 行）', stageR], ['H（GUI 图标）', stageH]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['O（Marvis 归组）', stageO], ['P（新建 Bot 用自带头像）', stageP], ['Q（本地 Agent 也能选预设）', stageQ], ['R（Agent GUI 折叠 5 行）', stageR], ['H（GUI 图标）', stageH]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)

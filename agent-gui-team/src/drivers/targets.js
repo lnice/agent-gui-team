@@ -258,6 +258,26 @@ export const GUI_TARGETS = {
     // 杀进程时只认命令行里带这个片段的
     killBy: 'doubao-profile',
   },
+
+  // Marvis（腾讯「马维斯」AI 管家）：Electron 但主进程是 V8 字节码，`--remote-debugging-port`
+    // 传进去不生效（进程根本没监听那个口），只有 `--inspect=<port>` 能打开主进程调试口。
+    // 驱动因此走 Node inspector → 借主进程的 executeJavaScript 操作页面（见 marvis-chat.js）。
+    marvis: {
+    id: 'marvis',
+    name: 'Marvis',
+    port: 9237,
+    match: 'marvis-client',
+    exe: 'C:\\Program Files\\Tencent\\Marvis\\Application\\1.60.3700.78\\Marvis.exe',
+    process: 'Marvis',
+    driver: 'marvis-chat',
+    devtools: 'inspect',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
 }
 
 export const TARGET_IDS = Object.keys(GUI_TARGETS)
@@ -275,8 +295,15 @@ export function resolveTarget(target) {
   return { name: '自定义 GUI', match: 'WorkBuddy', ...target }
 }
 
-/** 启动参数：Electron 只有冷启动时才认这个开关 */
-export const debugArgs = target => [`--remote-debugging-port=${resolveTarget(target).port}`]
+/**
+ * 启动参数。
+ * 一般 Electron 认 `--remote-debugging-port`；Marvis 那种主进程做了保护的，
+ * 用 `devtools: 'inspect'` 改走主进程的 inspector 口。
+ */
+export const debugArgs = target => {
+  const t = resolveTarget(target)
+  return t.devtools === 'inspect' ? [`--inspect=${t.port}`] : [`--remote-debugging-port=${t.port}`]
+}
 
 /** 适配器对外暴露的模型 id（= target id），一个 GUI 一个模型 */
 export const modelIdOf = target => resolveTarget(target).id

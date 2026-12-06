@@ -1,0 +1,264 @@
+/**
+ * Marvis（腾讯「马维斯」AI 管家）驱动。
+ *
+ * 和别的 GUI 不一样：它的主进程是被 V8 字节码保护的 Electron 应用，
+ * `--remote-debugging-port` 传进去不生效（监听表里根本没有那个口），
+ * 只有 `--inspect=<port>` 能把主进程的调试口打开。
+ *
+ * 所以这里不走 CDP 的 Page 域，而是连主进程的 Node inspector，借
+ * `BrowserWindow.getAllWindows()[0].webContents.executeJavaScript()` 在页面里跑 JS。
+ * 对上层来说仍然是「读页面 / 点按钮 / 发消息」，只是通道换了。
+ *
+ * 页面（https://marvis-client.yyb.qq.com/）用的是 Semi Design：
+ *   输入框   .ProseMirror（tiptap 富文本，execCommand('insertText') 能写进去）
+ *   发送     button[class*="footer-action-send"]
+ *   助手消息 .semi-ai-chat-dialogue-content-no-bubble
+ *   会话项   ._conversationTitle_*（点父级切换）
+ *   新建     ._newChatRow_*
+ */
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+/** inspector 口没有 /json/version，只有 /json/list，所以自己轮询 */
+const waitInspect = async (port, timeoutMs = 15_000) => {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) })
+      if (res.ok) return await res.json()
+    } catch { /* 还没起来 */ }
+    if (Date.now() > deadline) return null
+    await sleep(500)
+  }
+}
+
+export const CHAT_SELECTORS = {
+  editor: '.ProseMirror',
+  send: 'button[class*="footer-action-send"]',
+  assistant: '.semi-ai-chat-dialogue-content-no-bubble',
+  user: '.semi-ai-chat-dialogue-content-userBubble',
+  conversationTitle: '[class*="_conversationTitle_"] [class*="_conversationTitleText_"]',
+  newChat: '[class*="_newChatRow_"]',
+  modelSelector: '.ModelSelector',
+}
+
+export function createChatGui(options = {}) {
+  const cfg = {
+    port: 9237,
+    stepMs: 900,
+    replyTimeoutMs: 10 * 60_000,
+    ...options,
+  }
+
+  let conn = null
+
+  const ensure = async () => {
+    if (conn) return conn
+    let list = await waitInspect(cfg.port, 15_000)
+    if (list === null) {
+      throw Object.assign(new Error(`连不上 Marvis 的调试口 127.0.0.1:${cfg.port}（要先带 --inspect=${cfg.port} 冷启动）`), { code: 'NO_DRIVER' })
+    }
+    const target = (Array.isArray(list) ? list : []).find(t => t.webSocketDebuggerUrl)
+    if (!target) throw Object.assign(new Error('Marvis 调试口没有可用的 target'), { code: 'NO_DRIVER' })
+
+    const ws = new WebSocket(target.webSocketDebuggerUrl)
+    let seq = 0
+    const pending = new Map()
+    const send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = ++seq
+      pending.set(id, { resolve, reject })
+      ws.send(JSON.stringify({ id, method, params }))
+    })
+    ws.addEventListener('message', (event) => {
+      const m = JSON.parse(event.data)
+      if (!m.id || !pending.has(m.id)) return
+      const { resolve, reject } = pending.get(m.id)
+      pending.delete(m.id)
+      m.error ? reject(new Error(m.error.message)) : resolve(m.result)
+    })
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true })
+      ws.addEventListener('error', () => reject(Object.assign(new Error('Marvis 调试口握手失败'), { code: 'NO_DRIVER' })), { once: true })
+    })
+    await send('Runtime.enable')
+    conn = { ws, send }
+    return conn
+  }
+
+  /** 在渲染进程里跑一段 JS：借主进程的 executeJavaScript 过去 */
+  const evaluate = async (code) => {
+    const { send } = await ensure()
+    const wrapped = `(async () => {
+      const { BrowserWindow } = process.mainModule.require('electron')
+      const wins = BrowserWindow.getAllWindows()
+      const win = wins.find(w => String(w.webContents.getURL()).includes('marvis-client')) || wins.find(w => w.isVisible()) || wins[0]
+      if (!win) throw new Error('Marvis 没有窗口')
+      return await win.webContents.executeJavaScript(${JSON.stringify(code)})
+    })()`
+    const res = await send('Runtime.evaluate', { expression: wrapped, returnByValue: true, awaitPromise: true })
+    if (res.exceptionDetails) {
+      const detail = res.exceptionDetails.exception?.description ?? res.exceptionDetails.text
+      throw new Error(`页面执行失败：${String(detail).split('\n')[0]}`)
+    }
+    return res.result?.value
+  }
+
+  const READ_CHAT = `(() => {
+  const q = ${JSON.stringify(CHAT_SELECTORS)};
+  const textOf = el => (el ? (el.innerText || '').trim() : '');
+  // 一条回答会被拆成几块（思考过程、正文，还夹着空块），只看最后一块非空的
+  const blocks = [...document.querySelectorAll(q.assistant)].map(textOf).filter(Boolean);
+  const cards = [...document.querySelectorAll(q.conversationTitle)].map(function (el) {
+    const row = el.closest('[class*="_conversationItem_"]') || el.parentElement;
+    return { label: textOf(el), selected: row ? /(?:^|\\s)_active_/.test(String(row.className || '')) : false };
+  });
+  const sendBtn = document.querySelector(q.send);
+  return {
+    text: blocks.length ? blocks[blocks.length - 1] : '',
+    allText: (document.body.innerText || ''),
+    cards: cards,
+    busy: sendBtn ? !/send-disabled/.test(String(sendBtn.className || '')) : false,
+    hasEditor: !!document.querySelector(q.editor),
+  };
+})()`
+
+  const read = async () => evaluate(READ_CHAT)
+
+  const typeInto = async (text) => evaluate(`(() => {
+    const ed = document.querySelector(${JSON.stringify(CHAT_SELECTORS.editor)});
+    if (!ed) return false;
+    ed.focus();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(ed);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.execCommand('insertText', false, ${JSON.stringify(String(text ?? ''))});
+    return (ed.innerText || '').trim().length > 0;
+  })()`)
+
+  const clickSend = async () => evaluate(`(() => {
+    const b = document.querySelector(${JSON.stringify(CHAT_SELECTORS.send)});
+    if (!b) return 'no-button';
+    if (/send-disabled/.test(String(b.className || ''))) return 'disabled';
+    b.click();
+    return 'ok';
+  })()`)
+
+  const newConversation = async () => {
+    const ok = await evaluate(`(() => {
+      const row = document.querySelector(${JSON.stringify(CHAT_SELECTORS.newChat)});
+      if (!row) return false;
+      row.click();
+      return true;
+    })()`)
+    if (ok) await sleep(600)
+    return !!ok
+  }
+
+  const conversations = async () => (await read()).cards
+
+  const openConversation = async (label) => {
+    if (!label) return false
+    // 已经是它就别点了（点一下会把历史滚动条重置）
+    const current = await conversations().catch(() => [])
+    if (current.some(c => c.selected && c.label === label)) return true
+    const ok = await evaluate(`(() => {
+      const want = ${JSON.stringify(String(label))};
+      const nodes = [...document.querySelectorAll(${JSON.stringify(CHAT_SELECTORS.conversationTitle)})];
+      const hit = nodes.find(function (e) { return (e.innerText || '').trim() === want; })
+        || nodes.find(function (e) { return (e.innerText || '').trim().indexOf(want) >= 0; });
+      if (!hit) return false;
+      const row = hit.closest('[class*="_conversationItem_"]') || hit.parentElement || hit;
+      row.click();
+      return true;
+    })()`)
+    if (ok) await sleep(1200)
+    return !!ok
+  }
+
+  const currentModel = async () => evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(CHAT_SELECTORS.modelSelector)});
+    return el ? (el.innerText || '').replace(/\\s+/g, ' ').trim() : '';
+  })()`)
+
+  /**
+   * Marvis 只让选「省心组合」（后台自己挑 Hy4 / DeepSeek V4.1 flash），
+   * 其它要自己去"配置自定义模型"，没有可枚举的清单 —— 所以不切换，只报一项。
+   */
+  const listModels = async () => [{ id: 'auto', name: '省心组合' }]
+  const ensureModel = async () => true
+
+  const loginStatus = async () => {
+    const info = await evaluate(`(() => {
+      const nick = document.querySelector('[class*="_nickname_"]');
+      const profile = document.querySelector('[class*="_userProfile_"]');
+      const loginForm = !!document.querySelector('input[type="password"], [class*="loginForm"], [class*="qrLogin"]');
+      return { name: nick ? (nick.innerText || '').trim() : '', hasProfile: !!profile, loginForm: loginForm };
+    })()`)
+    if (!info || info.loginForm) return { ok: true, signedIn: false, account: '', plan: '' }
+    return { ok: true, signedIn: !!(info.hasProfile || info.name), account: info.name || '', plan: '' }
+  }
+
+  /** 等这一轮答完：助手消息非空，且连续两次采样不变 */
+  const waitReply = async (before, { signal, timeoutMs }) => {
+    const deadline = Date.now() + timeoutMs
+    let last = ''
+    let stable = 0
+    for (;;) {
+      if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
+      const state = await read().catch(() => null)
+      const text = state?.text ?? ''
+      if (text && text !== before) {
+        if (text === last) stable += 1
+        else { stable = 0; last = text }
+        if (stable >= 2) return { text, cards: state.cards }
+      }
+      if (Date.now() > deadline) {
+        if (last) return { text: last, cards: state?.cards ?? [] }
+        throw Object.assign(new Error('Marvis 超时未答完'), { code: 'GUI_TIMEOUT' })
+      }
+      await sleep(2000)
+    }
+  }
+
+  const ask = async (prompt, { signal, timeoutMs = cfg.replyTimeoutMs } = {}) => {
+    const t0 = Date.now()
+    const before = (await read().catch(() => null))?.text ?? ''
+    const typed = await typeInto(prompt)
+    if (!typed) throw Object.assign(new Error('Marvis 的输入框没找到或写不进去'), { code: 'NO_DRIVER' })
+    await sleep(cfg.stepMs)
+    const sent = await clickSend()
+    if (sent !== 'ok') throw Object.assign(new Error(`Marvis 没能发送（${sent}）`), { code: 'SEND_FAILED' })
+
+    const { text, cards } = await waitReply(before, { signal, timeoutMs })
+    // Marvis 会拿首条消息自动给会话起名，名字在答完之后还会再改一次，
+    // 所以等一拍再读列表，取「当前会话（_active_）」那一项的标题，
+    // 上层下次靠它切回这张会话才不会错位。
+    await sleep(1200)
+    const after = await conversations().catch(() => cards ?? [])
+    const active = (after ?? []).find(c => c.selected)
+    const label = active?.label ?? cards?.[0]?.label ?? ''
+    return {
+      text: text || '（Marvis 没有返回文字）',
+      conversationLabel: label,
+      minutes: (Date.now() - t0) / 60_000,
+    }
+  }
+
+  return {
+    read,
+    raw: () => ensure(),
+    newConversation,
+    openConversation,
+    conversations,
+    currentModel,
+    listModels,
+    ensureModel,
+    loginStatus,
+    ask,
+    close() {
+      try { conn?.ws.close() } catch { /* ignore */ }
+      conn = null
+    },
+  }
+}

@@ -166,6 +166,11 @@ export function displayNameOf(model = {}) {
     { name: 'MiMo V2.6 Pro', note: '', price: '0.07x' },
     { name: 'MiMo V2.6 Flash', note: '', price: '0.03x' },
   ],
+  // Marvis：用户侧只有「省心组合」一档（后台自己挑 Hy4 / DeepSeek V4.1 flash），
+  // 没有可枚举的模型清单，也没有倍率文案
+  marvis: [
+    { name: '省心组合', note: 'Hy4 / DeepSeek V4.1 flash', price: '' },
+  ],
 }
 
 export const cachePathOf = root => path.join(root, 'gui-models.json')

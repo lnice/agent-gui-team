@@ -35,6 +35,8 @@ $targets = @(
   @{ id = 'orca';      exe = 'C:\Users\99342\AppData\Local\OrcaTerm\OrcaTerm.exe'; png = @() }
   # 豆包工作：app 目录里只有安装资源，没有产品图标，也从主 exe 抽
   @{ id = 'doubao';    exe = 'C:\Users\99342\AppData\Local\Doubao\Application\Doubao.exe'; png = @() }
+  # Marvis 的安装目录自带产品图标（icons\icon.png），不用从 exe 抽
+  @{ id = 'marvis';    exe = 'C:\Program Files\Tencent\Marvis\Application\1.60.3700.78\Marvis.exe'; ico = @('C:\Program Files\Tencent\Marvis\Application\1.60.3700.78\resources\icons\logo.ico'); png = @('C:\Program Files\Tencent\Marvis\Application\1.60.3700.78\resources\icons\icon.png', 'C:\Program Files\Tencent\Marvis\Application\1.60.3700.78\resources\icons\MAC-2x.png') }
 )
 
 function Convert-ToPng {

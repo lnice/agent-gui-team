@@ -18,6 +18,7 @@ import { createQianwengoChat } from './qianwengo-chat.js'
 import { createMinimaxChat } from './minimax-chat.js'
 import { createOrcatermChat } from './orcaterm-chat.js'
 import { createDoubaoChat } from './doubao-chat.js'
+import { createChatGui as createMarvisChat } from './marvis-chat.js'
 import { resolveTarget } from './targets.js'
 
 /** driverOptions.sel 现在只服务 Trae 系：'solo' = 国际版 Solo 页那套 */
@@ -39,6 +40,7 @@ const FACTORY = {
   'minimax-chat': createMinimaxChat,
   'orcaterm-chat': createOrcatermChat,
   'doubao-chat': createDoubaoChat,
+  'marvis-chat': createMarvisChat,
 }
 
 export function createChatFor(targetId, options = {}) {

@@ -51,6 +51,7 @@ const ENTRIES = [
   { gui: 'minimax', name: 'MiniMax Code', args: ['--gui', 'minimax'] },
   { gui: 'orca', name: 'OrcaTerm', args: ['--gui', 'orca'] },
   { gui: 'doubao', name: '豆包工作', args: ['--gui', 'doubao'] },
+  { gui: 'marvis', name: 'Marvis', args: ['--gui', 'marvis'] },
 ]
 
 const argv = process.argv.slice(2)
