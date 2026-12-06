@@ -681,3 +681,18 @@ Croli（停在 `croli-app://app/login` 登录页）、quickwork（AWS Quick）�
 - ACP 握手：四份都能 `initialize` + `session/new`（TRAE 26 个模型 / 妙手 15 个 / StepCode 1 个 / ZCode 0 个）。
 - ACP 端到端：妙手、StepCode 各回一句「团队已就绪」。
 - 状态口 `45231/status` 八条都在，ZCode 掉登录页时正确显示「未登录」。
+
+## 14. 千问办公（QwenWorkCN）也能接（2026-12-06 实测修正）
+
+早先盘点把「千问」判成"不建议"是错的：那只是看到名字没实测。这次带 `--remote-debugging-port=9230` 冷启动，
+调试口正常打开（Electron 38.8.6 / Chrome 140），CDP 可控，界面也能正常答题。
+
+- exe：`C:\Program Files\QwenWorkCN\2.4.4-26120201\QwenWorkCN.exe`（**在版本号子目录里**，根目录的 Launcher.exe 只是引导器）
+- 页面：`file:///C:/Program%20Files/QwenWorkCN/2.4.4-26120201/resources/app.asar/out/renderer/index.html`
+- 驱动：`src/drivers/qwenwork-chat.js`，模型 id `qwenwork`，端口 9230
+- 关键选择器：输入 `[contenteditable="true"]`（按最宽挑）、发送 `button[aria-label="发送消息"]`、
+  运行中 `button[aria-label="停止生成"]`、回答 `[class*="session-turn-reply"]`、任务行 `aria-label` 即标题
+- 模型菜单：底部 aria-label 即模型名的按钮 → `z-[54]` 浮层；条目是「名字 + 备注 + 速度档位」，**没有倍率**
+- 真机：直投「千问通道已通」→ 原样回；走 ACP 投「千问已接入」→ 回「千问已接入」，上报 15 个模型
+- 接线：targets 九条、兜底模型清单、ENTRIES 九条、界面补丁 G（`qwenwork|千问` 归组）
+- 单测：`node test/qwenwork-test.mjs` 6 组断言全通过

@@ -11,6 +11,7 @@ import { createQoderChat } from './qoder-chat.js'
 import { createMiaoshouChat } from './miaoshou-chat.js'
 import { createStepcodeChat } from './stepcode-chat.js'
 import { createZcodeChat } from './zcode-chat.js'
+import { createQwenworkChat } from './qwenwork-chat.js'
 import { resolveTarget } from './targets.js'
 
 /** driverOptions.sel 现在只服务 Trae 系：'solo' = 国际版 Solo 页那套 */
@@ -25,6 +26,7 @@ const FACTORY = {
   'miaoshou-chat': createMiaoshouChat,
   'stepcode-chat': createStepcodeChat,
   'zcode-chat': createZcodeChat,
+  'qwenwork-chat': createQwenworkChat,
 }
 
 export function createChatFor(targetId, options = {}) {
@@ -43,3 +45,4 @@ export function createChatFor(targetId, options = {}) {
     ...options,
   })
 }
+

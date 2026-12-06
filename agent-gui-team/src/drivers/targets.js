@@ -115,6 +115,22 @@ export const GUI_TARGETS = {
       '--disable-features=CalculateNativeWinOcclusion',
     ],
   },
+  // 千问办公（QwenWorkCN）：Electron 38，页面是 file:// 下的 out/renderer/index.html
+  qwenwork: {
+    id: 'qwenwork',
+    name: '千问办公',
+    port: 9230,
+    match: ['renderer/index.html'],
+    exe: 'C:\\Program Files\\QwenWorkCN\\2.4.4-26120201\\QwenWorkCN.exe',
+    process: 'QwenWorkCN',
+    driver: 'qwenwork-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
   // Qoder CN：VS Code 系（Electron 43）的 AI IDE，跟 Trae 同源但面板是它自己的一套。
   qoder: {
     id: 'qoder',

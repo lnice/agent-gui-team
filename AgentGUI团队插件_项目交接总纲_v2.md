@@ -418,3 +418,31 @@ Solo 页 `.taskItem/.taskText/.turn/.chat-input-v2-input-box-editable/.chat-inpu
 - `patch-dsbot-ui.mjs` 新增**补丁 F**：把「Agent GUI」归组正则从 `/workbuddy|agent gui|trae|qoder/i`
   放宽到含 `zcode|妙手|stepcode`，route 侧含 `agent-*` 六种，并给登录状态补上对应的猜 GUI 分支。
 
+### 3.14 第九份 GUI：千问办公 QwenWorkCN（2026-12-06）
+
+| GUI | 主 exe | 调试口 | 模型 id | 驱动 | 真机 |
+| --- | --- | --- | --- | --- | --- |
+| 千问办公 2.4.4 | `C:\Program Files\QwenWorkCN\2.4.4-26120201\QwenWorkCN.exe` | 9230 | `qwenwork` | `qwenwork-chat.js` | **跑通** |
+
+之前盘点把「千问」判成「不建议」，是因为只看了 `QwenWorkCN` 这个名字，没实测。这次实测：
+Electron 38.8.6 / Chrome 140，`--remote-debugging-port=9230` **冷启动就能开**，页面
+`file:///C:/Program%20Files/QwenWorkCN/2.4.4-26120201/resources/app.asar/out/renderer/index.html`。
+启动日志里能看到 `SecurityGuard native addon loaded`，但它只做安全校验，没有删调试开关、也没有反调试退出。
+
+- 输入：中间输入区的 `[contenteditable="true"]`（Tailwind 类名，按"视口里最宽"挑，≈780×52）。
+- 发送 `button[aria-label="发送消息"]`（空了 disabled），运行中变 `button[aria-label="停止生成"]`。
+- 助手回答 `[class*="session-turn-reply"]`（纯文本节点）；用户消息 `[class*="session-user"]`。
+- 任务行：左侧「任务」区里 class 含 `h-qw-space-height-item-label` 的按钮，`aria-label` 就是标题。
+- 新任务 `button[aria-label="新任务"]`。
+- 模型：底部那个 `aria-label` 恰好是模型名的按钮（如 `MiniMax-M4`），点开是 `z-[54]` 的浮层，
+  条目文字是「名字 + 备注 + 速度档位」，例如 `MiniMax-M4 首发上线 较低`、`Ling-3.1-Flash 限时1折 极低`、
+  `标准 会员限免 免费`。**没有倍率**，只有速度档位，所以 note 取档位。
+- 登录：首页问候语「晚上好，4217」里的昵称；进了任务详情页就读不到，退回看 `账号菜单` 按钮在不在。
+- 真机：直接投「只回复四个字：千问通道已通」→ 回「千问通道已通」，任务行自动建好；走 ACP 再投
+  「只回复四个字：千问已接入」→ 回「千问已接入」，上报 15 个模型。
+- 接线：targets 九条、`FALLBACK_MODELS.qwenwork`、`install-dsbot-agent` ENTRIES 九条、
+  界面**补丁 G**（归组正则再加 `qwenwork|千问`，猜 GUI 分支插在最前）。
+- 注意：它的主 exe 在版本号子目录里（`2.4.4-26120201\`），升级后路径会变，`targets.js` 要跟着改；
+  根目录的 `Launcher.exe` 只是引导器，直接带调试参数启它没用。
+
+

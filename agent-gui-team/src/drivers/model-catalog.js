@@ -88,6 +88,16 @@ export function displayNameOf(model = {}) {
   stepcode: [
     { name: 'step-5', note: '思考强度 中', price: '' },
   ],
+  // 千问办公：模型菜单只标速度档位（极低/较低/适中/较高），没有倍率
+  qwenwork: [
+    { name: '标准', note: '会员限免 免费', price: '' },
+    { name: 'Qwen4-Max', note: '较高', price: '' },
+    { name: 'Qwen3.8-Flash', note: '极低', price: '' },
+    { name: 'MiniMax-M4', note: '首发上线 较低', price: '' },
+    { name: 'GLM-5.4', note: '适中', price: '' },
+    { name: 'DeepSeek-V4.1-Flash', note: '极低', price: '' },
+    { name: 'Kimi-K3.1-Pro', note: '较高', price: '' },
+  ],
 }
 
 export const cachePathOf = root => path.join(root, 'gui-models.json')

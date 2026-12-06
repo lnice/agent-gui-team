@@ -44,6 +44,7 @@ const ENTRIES = [
   { gui: 'zcode', name: 'ZCode', args: ['--gui', 'zcode'] },
   { gui: 'miaoshou', name: '妙手', args: ['--gui', 'miaoshou'] },
   { gui: 'stepcode', name: 'StepCode', args: ['--gui', 'stepcode'] },
+  { gui: 'qwenwork', name: '千问办公', args: ['--gui', 'qwenwork'] },
 ]
 
 const argv = process.argv.slice(2)
@@ -169,3 +170,4 @@ ENTRIES.filter(e => entries.some(x => x.gui === e.gui)).forEach((e) => {
 })
 say('· 启动 DeepSeek Harness')
 say('· 创建 Bot › 运行方式选「本地 Agent」›「Agent GUI」，列表里能看到上面几项')
+

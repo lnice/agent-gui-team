@@ -104,6 +104,7 @@
           - zcode
           - miaoshou
           - stepcode
+          - qwenwork
         # 是否把"每份 GUI 内部的模型"也铺成模型条目（如 trae/deepseek-v4.1-flash、
         # workbuddy/hy4-flash）。清单来自 $DSH_HOME/agent-team/gui-models.json，
         # 用 node bin/refresh-models.mjs 刷新；没有缓存就退回内置兜底清单。
