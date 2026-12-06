@@ -365,18 +365,43 @@ export function createQoderChat(options = {}) {
   }
 
   /**
-   * 登录情况：未登录时左下角按钮写着「登录」；登录后是「打开用户菜单」（昵称在菜单里，
-   * 展开会挡住界面，所以不点）。Qoder 目前拿不到套餐名，plan 留空。
+   * 登录情况：直接问 Qoder 自己的桌面接口（最准）。
+   *   window.qoderDesktop.getAuthState()    → { status: 'signed-in' | …, user: { name, phone, email } }
+   *   window.qoderDesktop.getAccountPlan()  → { planTierName: 'Pro Trial', userType: … }
+   * 接口不可用（版本变了）才退回 DOM：左下角出现 aria-label="登录" 就是没登录。
    */
   async function loginStatus() {
-    const raw = await (await ensure()).evaluate(`(() => {
+    const raw = await (await ensure()).evaluate(`(async () => {
+      const out = { api: false, status: '', name: '', plan: '', loginBtn: false, menuBtn: false };
+      try {
+        const d = window.qoderDesktop;
+        if (d && typeof d.getAuthState === 'function') {
+          const st = await d.getAuthState();
+          out.api = true;
+          out.status = String(st?.status || '');
+          out.name = String(st?.user?.name || st?.user?.nickname || st?.user?.email || st?.user?.phone || '');
+          if (typeof d.getAccountPlan === 'function') {
+            try {
+              const plan = await d.getAccountPlan();
+              out.plan = String(plan?.planTierName || plan?.userType || '');
+            } catch { /* 套餐读不到不影响登录判定 */ }
+          }
+          return out;
+        }
+      } catch { /* 落到 DOM 兜底 */ }
       const vis = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-      const login = [...document.querySelectorAll(${JSON.stringify(QODER_SELECTORS.loginBtn)})].find(vis) || null;
-      const menu = [...document.querySelectorAll(${JSON.stringify(QODER_SELECTORS.userMenu)})].find(vis) || null;
-      return { login: !!login, menu: !!menu };
+      out.loginBtn = !!([...document.querySelectorAll('button[aria-label="登录"]')].find(vis));
+      out.menuBtn = !!([...document.querySelectorAll('button[aria-label="打开用户菜单"]')].find(vis));
+      return out;
     })()`)
-    if (!raw?.login && raw?.menu) return { ok: true, signedIn: true, account: '', plan: '' }
-    return { ok: true, signedIn: false, account: '', plan: '' }
+
+    if (raw?.api) {
+      const signedIn = raw.status === 'signed-in'
+      return { ok: true, signedIn, account: signedIn ? raw.name || '' : '', plan: signedIn ? raw.plan || '' : '' }
+    }
+    // 兜底：登录页/「登录」按钮在 = 没登录；有用户菜单 = 已登录（拿不到昵称）
+    if (raw?.loginBtn) return { ok: true, signedIn: false, account: '', plan: '' }
+    return { ok: true, signedIn: !!raw?.menuBtn, account: '', plan: '' }
   }
 
   return {

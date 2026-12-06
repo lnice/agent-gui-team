@@ -376,9 +376,15 @@ node bin/install-dsbot-agent.mjs --only qoder # 登记进「本地 Agent › Age
 **倍率的符号是 `×`**（`MiniMax-M4 上新 0.16×`），WorkBuddy/Trae 都是 `x`。`parseModelLabel` 统一归一成 `0.16x`，
 条目里的「上新 / 错峰 N 折」进 `note`。Qoder 目前没有免费模型，最便宜 0.1×。
 
-**登录状态**：未登录时左下按钮 `aria-label="登录"`，登录后是「打开用户菜单」。
-所以这一行只能显示「已登录 / 未登录」，没有昵称和套餐（Qoder 没暴露账号 API）。
-注意别为了读昵称去点那个按钮 —— 未登录时点了会进登录等待页并把主窗口锁在 690x446，只能重启进程。
+**登录状态**：直接问 Qoder 自己的桌面接口，最准也最省事 ——
+`window.qoderDesktop.getAuthState()` 回 `{ status: 'signed-in', user: { name, phone } }`，
+`getAccountPlan()` 回 `{ planTierName: 'Pro Trial' }`。所以这一行显示「凌凌凌宝强 · Pro Trial」。
+接口不可用（版本变了）才退回 DOM：出现 `aria-label="登录"` 记为未登录。
+别去点左下那个按钮读昵称 —— 未登录时点了会进登录等待页并把主窗口锁在 690x446，只能重启进程。
+
+**必须在调试口下运行**：Qoder 正常双击启动不带 `--remote-debugging-port`，9225 不存在，
+列表里就会显示「未连接」——那时它其实登录着，只是我们连不上。要让 DSH 读得到，
+用 `node bin/gui-launch.mjs --gui qoder` 冷启动一次。
 
 **踩过的坑**：
 

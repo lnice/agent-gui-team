@@ -353,8 +353,12 @@ ds-bot 把团队指令 + Bot 身份 + 本轮消息拼进第一次 prompt，这�
 - 模型：`[role="menuitem"][data-model-value]`，共 15 款（Auto / 快速 + 13 个真模型），
   **倍率符号是 `×`**，`parseModelLabel` 已兼容并归一成 `x`；「上新 / 错峰 N 折」进 note。
   Qoder 没有免费模型（最低 0.1×）。
-- 登录：未登录时左下 `aria-label="登录"`，登录后是「打开用户菜单」。**别去点那个按钮探昵称** ——
-  未登录时点了会进登录等待页并把主窗口锁在 690x446，只能 taskkill 重启。
-  所以「Agent GUI」那一行对 Qoder 只显示「未登录 / 已登录」。
-- 状态口 `45231/status` 已带 qoder（`ok:true, signedIn:false`），界面补丁 E 把文案改成按 signedIn 判，
-  未登录不再误显「已登录」。
+- 登录：**直接读桌面接口**——`window.qoderDesktop.getAuthState()` 回
+  `{ status:'signed-in', user:{ name:'凌凌凌宝强' } }`，`getAccountPlan()` 回 `{ planTierName:'Pro Trial' }`，
+  所以「Agent GUI」那一行显示「凌凌凌宝强 · Pro Trial」。不要点左下按钮探昵称：未登录时点了会进登录等待页、
+  主窗口被锁在 690x446，只能 taskkill 重启。
+- 之前误报「未连接 / 未登录」的两条原因：①Qoder 是正常双击启动的，没有 `--remote-debugging-port`，
+  9225 压根不存在 → 只能 `node bin/gui-launch.mjs --gui qoder` 冷启动；②驱动用 DOM 判登录，
+  而登录后左下既没有「登录」按钮也没有「打开用户菜单」，被当成未登录 → 改成读桌面接口。
+- 状态口 `45231/status` 现在回 `qoder: {ok:true, signedIn:true, account:'凌凌凌宝强', plan:'Pro Trial'}`。
+  界面补丁 E 按 `signedIn` 判文案，未登录才显示「未登录」，连不上显示「未连接」。
