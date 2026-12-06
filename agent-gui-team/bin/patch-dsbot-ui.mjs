@@ -589,71 +589,6 @@ function stageR(text) {
 }
 
 /**
- * 补丁 S：Agent GUI 那一行尾上加一个「额度」小胶囊，点一下读这份 GUI 的积分余额。
- *
- * 为什么是按需点：读数要"点开它的账户菜单看一眼再收起来"，这两下会闪一下界面，
- * 不适合定时去读；用户想看的时候点一下，数字就贴在那行上。
- * 数据来自插件的 127.0.0.1:45231/quota?id=<guiId>（status.js）。
- */
-const MARK_S = 'bt-cli-quota'
-
-function stageS(text) {
-  if (text.includes(MARK_S)) return { text, applied: false, note: '已有额度胶囊' }
-
-  const HOOK = '      isAgentGui(agent) ? guiStatusMeta(agent) : cliMeta(agent)'
-  const CSS_AT = '.bt-model-price{color:var(--bt-ink-3);font-weight:450}'
-  if (count(text, HOOK) !== 1) return { text, applied: false, error: `锚点不对：Agent GUI 的那行出现 ${count(text, HOOK)} 次（先打补丁 C）` }
-  if (count(text, CSS_AT) !== 1) return { text, applied: false, error: `锚点不对：样式锚点出现 ${count(text, CSS_AT)} 次（先打补丁 B）` }
-
-  const HELPERS = [
-    'function guiQuotaKeyOf(agent) {',
-    '  var map = __agentGuiStatus || {};',
-    '  var name = String((agent && agent.name) || "");',
-    '  for (var key in map) { if (map[key] && String(map[key].gui || "") === name) return key; }',
-    '  var probe = String((agent && agent.route) || "").replace("local-acp:", "");',
-    '  if (probe.indexOf("workbuddy-ai") >= 0) return "workbuddy-ai";',
-    '  if (probe.indexOf("workbuddy") >= 0) return "workbuddy";',
-    '  if (probe.indexOf("trae") >= 0) return "trae";',
-    '  if (probe.indexOf("qoder") >= 0) return "qoder";',
-    '  return "";',
-    '}',
-    'function GuiQuotaChip(props) {',
-    '  var st = guiStatusOf(props.agent);',
-    '  var s = (0, import_react33.useState)(null), text = s[0], setText = s[1];',
-    '  var b = (0, import_react33.useState)(false), busy = b[0], setBusy = b[1];',
-    '  var id = guiQuotaKeyOf(props.agent);',
-    '  if (!st || !st.quota || !id) return null;',
-    '  return (0, import_react33.createElement)("button", {',
-    '    type: "button",',
-    '    className: "bt-cli-quota",',
-    '    title: "点一下读这份 GUI 当前的积分余额（会短暂点开它的账户菜单）",',
-    '    disabled: busy || !id,',
-    '    onClick: function (e) {',
-    '      e.preventDefault(); e.stopPropagation();',
-    '      if (busy || !id) return;',
-    '      setBusy(true);',
-    '      fetch("http://127.0.0.1:45231/quota?id=" + encodeURIComponent(id))',
-    '        .then(function (r) { return r.ok ? r.json() : null })',
-    '        .then(function (j) { setText(j && j.ok ? "额度 " + j.text : "额度 ?") })',
-    '        .catch(function () { setText("额度 ?") })',
-    '        .then(function () { setBusy(false) });',
-    '    },',
-    '  }, busy ? "读取中…" : (text || "额度"));',
-    '}',
-    '',
-  ].join('\n')
-
-  const CSS = CSS_AT + '\n.bt-cli-quota{margin-left:6px;padding:0 6px;height:17px;line-height:17px;border:1px solid var(--bt-line-1,#d9d9d9);border-radius:9px;background:transparent;color:var(--bt-ink-3);font-size:11px;cursor:pointer}'
-  const NEW = '      isAgentGui(agent) ? (0, import_react33.createElement)("span", { className: "bt-cli-gui" }, guiStatusMeta(agent), (0, import_react33.createElement)(GuiQuotaChip, { agent: agent })) : cliMeta(agent)'
-
-  let next = text.replace(/\bfunction CliCard\(/, `${HELPERS}function CliCard(`)
-  next = next.replace(HOOK, NEW)
-  next = next.replace(CSS_AT, CSS)
-  if (!next.includes(MARK_S) || next === text) return { text, applied: false, error: '改写没生效（额度胶囊）' }
-  return { text: next, applied: true }
-}
-
-/**
  * 补丁 E：登录状态文案按 signedIn 判定
  * 补丁 C 只看了 ok（连得上 GUI），Qoder 未登录但连得上，会误显示「已登录」。
  */
@@ -683,7 +618,6 @@ if (dryRun) {
   const q = stageQ(p.text)
   const r = stageR(q.text)
   const h = stageH(r.text)
-  const s = stageS(h.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
   process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
@@ -701,12 +635,11 @@ if (dryRun) {
   process.stdout.write(`补丁 Q（本地 Agent 也能选预设）：${q.error ?? (q.applied ? '会改' : q.note)}\n`)
   process.stdout.write(`补丁 R（Agent GUI 折叠 5 行）：${r.error ?? (r.applied ? '会改' : r.note)}\n`)
   process.stdout.write(`补丁 H（GUI 图标）：${h.error ?? (h.applied ? '会改' : h.note)}\n`)
-  process.stdout.write(`补丁 S（Agent GUI 额度胶囊）：${s.error ?? (s.applied ? '会改' : s.note)}\n`)
   process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['P（新建 Bot 用自带头像）', stageP], ['Q（本地 Agent 也能选预设）', stageQ], ['R（Agent GUI 折叠 5 行）', stageR], ['H（GUI 图标）', stageH], ['S（Agent GUI 额度胶囊）', stageS]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['P（新建 Bot 用自带头像）', stageP], ['Q（本地 Agent 也能选预设）', stageQ], ['R（Agent GUI 折叠 5 行）', stageR], ['H（GUI 图标）', stageH]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)
