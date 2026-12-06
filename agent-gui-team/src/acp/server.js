@@ -190,8 +190,17 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       const modelId = String(params?.modelId ?? '')
       if (!entry) throw rpcError(-32002, 'Unknown session')
       if (!modelId) return {}
+      // ds-bot 的「CLI 默认」是 id=default 的合成条目：交还给 GUI 自己的选择，
+      // 不能当成非法 id 报错，否则每一轮都会在这里把消息打挂。
+      if (modelId === 'default') {
+        entry.modelId = ''
+        log(`会话 ${acpId} 模型交回 GUI 默认`)
+        return {}
+      }
       if (models.length && !models.some(m => m.modelId === modelId)) {
-        throw rpcError(-32602, `unknown modelId: ${modelId}`)
+        // 缓存过期（GUI 里换过模型）时宁可退化成"用 GUI 当前那款"，也别让这一轮失败
+        log(`会话 ${acpId} 选了未知模型 ${modelId}，按 GUI 当前模型继续`)
+        return {}
       }
       entry.modelId = modelId
       log(`会话 ${acpId} 选模型 → ${modelId}`)

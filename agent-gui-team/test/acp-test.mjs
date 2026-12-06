@@ -245,16 +245,22 @@ assert.equal(promptTextOf([{ type: 'text', text: '甲' }, { type: 'image', data:
   assert.equal(created.result.models.currentModelId, 'hy4-flash', '当前模型要能对上 GUI 实况')
   assert.equal(created.result.models.availableModels.length, 2)
 
-  // 选一个别的
+  // 「CLI 默认」= 交回 GUI 自己的选择，不能报错
+  const def = await h.call('session/set_model', { sessionId, modelId: 'default' })
+  assert.deepEqual(def.result, {})
+  // 缓存过期导致的未知 id：容忍，按 GUI 当前模型继续（不把这一轮打挂）
+  const bad = await h.call('session/set_model', { sessionId, modelId: 'nope' })
+  assert.deepEqual(bad.result, {})
+  h.server.onLine(JSON.stringify({ jsonrpc: '2.0', id: 'p0', method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: '默认' }] } }))
+  await new Promise(r => setTimeout(r, 60))
+  assert.equal(h.chat.state.ensureCalls.length, 0, '选 default/未知后不该再强制切模型')
+
+  // 再选一个别的
   await h.call('session/set_model', { sessionId, modelId: 'deepseek-v4.1-flash' })
   h.server.onLine(JSON.stringify({ jsonrpc: '2.0', id: 'p1', method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: '你好' }] } }))
   await new Promise(r => setTimeout(r, 60))
   assert.deepEqual(h.chat.state.ensureCalls, ['DeepSeek-V4.1-Flash'], '投递前应切到 Bot 选的模型')
   assert.equal(h.chat.state.model, 'DeepSeek-V4.1-Flash')
-
-  // 非法 modelId：明确报错，别静默
-  const bad = await h.call('session/set_model', { sessionId, modelId: 'nope' })
-  assert.equal(bad.error.code, -32602)
 
   // 已经在目标模型上就不该乱点（ensureModel 幂等由驱动保证，这里只验证调用次数）
   h.server.onLine(JSON.stringify({ jsonrpc: '2.0', id: 'p2', method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: '再来' }] } }))
