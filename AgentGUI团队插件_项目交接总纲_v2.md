@@ -470,3 +470,35 @@ ds-bot 的「本地 Agent」列表本来给每一行画首字母方块（`AgentL
   因为 `dsh-app://` 页面里直接 `<img src="http://127.0.0.1:45231/...">` 加载不出来（实测 onerror，
   同一地址 `fetch` 是 200；`data:` 图片正常）。取到后按 id 缓存在内存里，只拉一次。
 - 读不到图标（没跑过 build-icons）自动退回原来的首字母方块。
+
+## §3.16 后接的三份：Loomy / 商汤小浣熊 / 千问 GO（2026-12-06 补记）
+
+这三份此前只落在「方案」文档里，这里补上交接要点。
+
+### Loomy（讯飞，9231）
+- 驱动 `src/drivers/loomy-chat.js`；模型名带空格和倍率（0.50x–2.00x），用专用 `parseLoomyModel` 拆
+- 发送键偶发点不上 → 补点 + 回车兜底（与千问 GO 同一套思路）
+- 图标取 `resources\app\resources\icons\loomy-macos.png`（512px）
+
+### 商汤小浣熊（9232）
+- 驱动 `src/drivers/raccoon-chat.js`；用户消息和助手消息同 class，靠 `.markdown-body` 判哪条是回答
+- 模型菜单两级：底部模型键 → 浮层里那行模型名 → 才出列表，列表上不带倍率
+- 发送后截图容易超时，读 DOM 不要读图
+
+### 千问 GO（9233）
+- 安装 `C:\Program Files\QianwenApp`，`qianwen.exe` 是阿里自家 Chromium 壳（Chrome/144），**没删**调试开关，冷启动带 `--remote-debugging-port=9233` 就能连
+- `match` 只认 `qianwen.com/chat`；同端口还有 launcher 页和 `chrome://ai-desktop-plugin/*`
+- 页面是网页工作台，输入是 Slate 编辑器 `div[data-slate-editor="true"]`，发送键 `button[data-workbench-primary-action="true"]`（空闲时 aria-label「发送消息」）
+- 模型 7 个：高级 0.5x / 标准 0.3x / 极速 0.1x / Qwen4-Max（新）/ Qwen3.8-Max / Qwen3.8-Flash / DeepSeek-V4.1-Flash
+- 两个坑：模型浮层残留会导致再点即关（`openModelMenu` 先 `menuOpen()` 早退）；窗口 hidden 时点发送被吞（发送后核对 + 补点 + 回车）
+- 图标取 `5.4.0.318\qianwen.ico`
+
+## §3.17 进入第 12 份之后的接线清单
+
+- `src/drivers/targets.js`：12 条 `GUI_TARGETS`（端口 9222–9233）
+- `cordis.patch.yml` 的 `targets` 必须同步加 id，**漏了状态口就只有 11 份**（本轮实际踩到：DSH 起来后 `/status` 只报 11 个）
+- `src/drivers/model-catalog.js` `FALLBACK_MODELS`：12 组兜底
+- `bin/install-dsbot-agent.mjs`：`ENTRIES` 12 条（按 `--gui` 认条目，幂等）
+- `bin/patch-dsbot-ui.mjs`：stage A–K；K 段管 `qianwengo` 归组，H 段管图标 id
+- `bin/build-icons.ps1`：跑一遍才出 `icons/qianwengo.png`
+- 顺序：杀 DSH → 打补丁 → `install-dsbot-agent.mjs` → 起 DSH，状态口应报 12 个 target

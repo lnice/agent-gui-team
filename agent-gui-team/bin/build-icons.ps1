@@ -29,6 +29,7 @@ $targets = @(
   @{ id = 'qwenwork';     exe = 'C:\Program Files\QwenWorkCN\2.4.4-26120201\QwenWorkCN.exe'; ico = @('C:\Program Files\QwenWorkCN\2.4.4-26120201\resources\window-icon.ico'); png = @('C:\Program Files\QwenWorkCN\2.4.4-26120201\resources\tray-icon.png') }
   @{ id = 'loomy';       exe = 'C:\Program Files\Loomy\Loomy.exe'; ico = @('C:\Program Files\Loomy\resources\app\resources\icons\loomy.ico'); png = @('C:\Program Files\Loomy\resources\app\resources\icons\loomy-macos.png', 'C:\Program Files\Loomy\resources\app\resources\browser\extension\icons\icon-128.png') }
   @{ id = 'raccoon';     exe = 'C:\Program Files\@raccoonoffice-desktop\商汤小浣熊.exe'; ico = @('C:\Program Files\@raccoonoffice-desktop\uninstallerIcon.ico'); png = @('C:\Program Files\@raccoonoffice-desktop\resources\assets\icon.png') }
+  @{ id = 'qianwengo';   exe = 'C:\Program Files\QianwenApp\qianwen.exe'; ico = @('C:\Program Files\QianwenApp\5.4.0.318\qianwen.ico'); png = @() }
 )
 
 function Convert-ToPng {

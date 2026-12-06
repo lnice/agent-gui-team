@@ -551,3 +551,33 @@ node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe
 
 
 
+
+## 目前接进来的 12 份 GUI（2026-12-06）
+
+| id | 名称 | 端口 | 启动 |
+| --- | --- | --- | --- |
+| `workbuddy` | WorkBuddy | 9222 | `node bin/gui-launch.mjs --gui workbuddy` |
+| `workbuddy-ai` | WorkBuddy AI | 9223 | `--gui workbuddy-ai` |
+| `trae` | Trae CN | 9224 | `--gui trae` |
+| `qoder` | Qoder CN | 9225 | `--gui qoder` |
+| `trae-intl` | TRAE 国际版 | 9226 | `--gui trae-intl` |
+| `zcode` | ZCode | 9227 | `--gui zcode` |
+| `miaoshou` | 妙手 | 9228 | `--gui miaoshou` |
+| `stepcode` | StepCode | 9229 | `--gui stepcode` |
+| `qwenwork` | 千问办公 | 9230 | `--gui qwenwork` |
+| `loomy` | Loomy（讯飞） | 9231 | `--gui loomy` |
+| `raccoon` | 商汤小浣熊 | 9232 | `--gui raccoon` |
+| `qianwengo` | 千问 GO | 9233 | `--gui qianwengo` |
+
+加第 13 份要同时改五处，漏一处就会出问题：
+
+1. `src/drivers/targets.js` 加 target（端口、match、进程名、exe、驱动名、启动参数）；
+2. `src/drivers/chat-factory.js` 注册驱动；
+3. `src/drivers/model-catalog.js` 加兜底模型；
+4. **`cordis.patch.yml` 的 `targets` 加 id** —— 漏了状态口只报旧数量（实测踩过：12 份只报 11 个）；
+5. `bin/install-dsbot-agent.mjs` 的 `ENTRIES` 加条目，再跑一遍登记。
+
+图标：在 `bin/build-icons.ps1` 加一行来源，然后 `pwsh -File bin/build-icons.ps1 -Force`。
+
+ACP 两个入口已经改成通用名：`bin/agent-gui.cmd`（壳，参数 `--gui <id>`）和 `bin/agent-acp.mjs`（服务端）。
+改名后 `state.json` 里的老条目要跟 installer 重跑一次刷新 `command` 字段。

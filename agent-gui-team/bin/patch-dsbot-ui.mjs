@@ -308,13 +308,31 @@ function stageJ(text) {
 }
 
 /**
+ * 补丁 K：千问 GO（qianwengo）也归进「Agent GUI」两组
+ * 在 J 的基础再放宽一层，已打过就跳过。
+ */
+function stageK(text) {
+  const OLD_NAME = '/workbuddy|agent gui|trae|qoder|zcode|妙手|stepcode|qwenwork|千问|loomy|raccoon|小浣熊/i'
+  const NEW_NAME = '/workbuddy|agent gui|trae|qoder|zcode|妙手|stepcode|qwenwork|千问|loomy|raccoon|小浣熊|qianwengo/i'
+  const OLD_ROUTE = '/agent-workbuddy|agent-trae|agent-qoder|agent-zcode|agent-miaoshou|agent-stepcode|agent-trae-intl|agent-qwenwork|agent-loomy|agent-raccoon/'
+  const NEW_ROUTE = OLD_ROUTE.slice(0, -1) + '|agent-qianwengo/'
+  const GUESS_HEAD = 'probe.indexOf("raccoon") >= 0 ? "raccoon"'
+  const NEW_GUESS_HEAD = 'probe.indexOf("qianwengo") >= 0 ? "qianwengo" : probe.indexOf("raccoon") >= 0 ? "raccoon"'
+  const before = text
+  let next = text.split(OLD_NAME).join(NEW_NAME).split(OLD_ROUTE).join(NEW_ROUTE)
+  if (next.includes(GUESS_HEAD) && !next.includes('probe.indexOf("qianwengo")')) next = next.split(GUESS_HEAD).join(NEW_GUESS_HEAD)
+  if (next === before) return { text, applied: false, note: '已含千问 GO' }
+  return { text: next, applied: true }
+}
+
+/**
  * 补丁 H：本地 Agent 列表里，「Agent GUI」那几行用各份 GUI 自己的图标
  * 图标由 bin/build-icons.ps1 从各自安装目录抠出来，插件状态口开 /icon/<id>.png 提供。
  * 读不到就退回原来的首字母方块，不影响别的行为。
  */
 function stageH(text) {
   const NEW_HELPER = [
-    'var GUI_ICON_IDS = [["workbuddy-ai","workbuddy-ai"],["workbuddy","workbuddy"],["qwenwork","qwenwork"],["loomy","loomy"],["raccoon","raccoon"],["trae-intl","trae-intl"],["trae","trae"],["qoder","qoder"],["zcode","zcode"],["miaoshou","miaoshou"],["stepcode","stepcode"]];',
+    'var GUI_ICON_IDS = [["workbuddy-ai","workbuddy-ai"],["workbuddy","workbuddy"],["qwenwork","qwenwork"],["loomy","loomy"],["raccoon","raccoon"],["qianwengo","qianwengo"],["trae-intl","trae-intl"],["trae","trae"],["qoder","qoder"],["zcode","zcode"],["miaoshou","miaoshou"],["stepcode","stepcode"]];',
     'var __guiIconSrc = {};',
     'function __guiIconId(route) {',
     '  var probe = String(route || "").replace("local-acp:", "");',
@@ -369,6 +387,7 @@ function stageH(text) {
     // 后来新增的 GUI（如 loomy）要补进 id 表，否则它那行拿不到图标
     if (!fixed.includes('"loomy","loomy"')) fixed = fixed.replace(/(\["qwenwork","qwenwork"\],)/, '$1["loomy","loomy"],')
     if (!fixed.includes('"raccoon","raccoon"')) fixed = fixed.replace(/(\["loomy","loomy"\],)/, '$1["raccoon","raccoon"],')
+    if (!fixed.includes('"qianwengo","qianwengo"')) fixed = fixed.replace(/(\["raccoon","raccoon"\],)/, '$1["qianwengo","qianwengo"],')
     const changed = fixed !== text
     return { text: fixed, applied: changed, note: changed ? '补上缓存声明 / 新 GUI 图标 id' : '已有 __guiIconId' }
   }
@@ -404,7 +423,8 @@ if (dryRun) {
   const g = stageG(f.text)
   const i = stageI(g.text)
   const j = stageJ(i.text)
-  const h = stageH(j.text)
+  const k = stageK(j.text)
+  const h = stageH(k.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
   process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
@@ -414,12 +434,13 @@ if (dryRun) {
   process.stdout.write(`补丁 G（千问办公归组）：${g.error ?? (g.applied ? '会改' : g.note)}\n`)
   process.stdout.write(`补丁 I（Loomy 归组）：${i.error ?? (i.applied ? '会改' : i.note)}\n`)
   process.stdout.write(`补丁 J（小浣熊归组）：${j.error ?? (j.applied ? '会改' : j.note)}\n`)
+  process.stdout.write(`补丁 K（千问 GO 归组）：${k.error ?? (k.applied ? '会改' : k.note)}\n`)
   process.stdout.write(`补丁 H（GUI 图标）：${h.error ?? (h.applied ? '会改' : h.note)}\n`)
   process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['H（GUI 图标）', stageH]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['H（GUI 图标）', stageH]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)

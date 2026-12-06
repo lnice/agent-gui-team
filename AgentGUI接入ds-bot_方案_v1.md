@@ -717,3 +717,29 @@ Croli（停在 `croli-app://app/login` 登录页）、quickwork（AWS Quick）�
 - 模型菜单两级：底部模型键 → 浮层里那行模型名 → 才出列表；列表无倍率
 - 界面补丁 J 把 `raccoon` / `小浣熊` 归进「Agent GUI」；图标取 `resources\assets\icon.ico`
 - 验证：`node test/raccoon-test.mjs`、`node test/live-acp-raccoon.mjs`
+
+## 18. 千问 GO（QianwenApp）接入（2026-12-06）
+
+- 安装：`C:\Program Files\QianwenApp`，主程序 `qianwen.exe`（阿里自家 Chromium 壳，Browser Chrome/144.0.7559.86，产品版本 5.4.0.318）；目录里有 `SecurityGuardSDK64.dll`、`anti_piracy_sdk.dll` 等安全件，但**没有**删调试开关
+- 端口 9233，`match` 只认 `qianwen.com/chat`（同端口还有 launcher 页、`chrome://ai-desktop-plugin/*`、`uccd://qwen.voice-agent/*`）
+- 页面是网页版工作台 `https://www.qianwen.com/chat/workbench`，驱动 `src/drivers/qianwengo-chat.js`
+- 选择器全用 `data-*`：输入 `div[data-slate-editor="true"]`（Slate，不是 textarea）、发送 `button[data-workbench-primary-action="true"]`（空闲 aria-label=「发送消息」，空内容 disabled）、回答 `div[data-role="assistant"][data-message-id]`、任务行 `div[data-task-id]`、新建任务 `button[aria-label="新建任务"]`
+- 模型列表：底部工具条上 aria-label 就是模型名的按钮 → `[role="dialog"]`（判据 innerText 含「添加自定义模型」）；实测 7 个：高级 0.5x / 标准 0.3x / 极速 0.1x / Qwen4-Max（新）/ Qwen3.8-Max / Qwen3.8-Flash / DeepSeek-V4.1-Flash。复用共用 `parseModelLabel`，不需要专用解析器
+- 两个坑：① 模型浮层上一轮没收干净时再点反而关掉 → `openModelMenu` 开头先 `menuOpen()` 早退，`listModels` 从 0 个变 7 个；② 窗口 `visibilityState=hidden` 时点发送会被吞（输入框留字、没发出去）→ `ask()` 发送后核对（输入框清空 / turnCount+userCount 增加 / running），没生效就补点一次、再不行按回车兜底
+- 接线：`GUI_TARGETS` 第 12 条、`chat-factory` 注册 `qianwengo-chat`、兜底模型清单 7 条、`cordis.patch.yml` targets 加 `qianwengo`、`ENTRIES` 12 条、界面补丁 K（`qianwengo|千问GO` 归组）、图标取 `5.4.0.318\qianwen.ico`
+- 验证：`node test/qianwengo-test.mjs`（7 组断言）、`node test/live-acp-qianwengo.mjs`（ACP 端到端回「千问已接入」，上报 7 个模型）；DSH 列表里该行显示绿点 + 账号 `Qwen4217`
+
+## 19. ACP 入口改用通用名（2026-12-06）
+
+- `bin/workbuddy-gui.cmd` → **`bin/agent-gui.cmd`**：它是全部 GUI 的 ACP 壳，真正参数是 `--gui <id>`，旧名只提 WorkBuddy 容易误解
+- `bin/workbuddy-acp.mjs` → **`bin/agent-acp.mjs`**：ACP 服务端入口。全仓 9 处 `spawn` 路径 + 文档同步改；该文件没有被任何地方 `import`，所以没有 export 名要改
+- 环境变量改为优先 `AGENT_GUI_GUI / AGENT_GUI_PORT / AGENT_GUI_MATCH`，旧 `WORKBUDDY_*` 保留回退
+- installer 的幂等判断原来是「命令全路径完全相等」，改名后会把 11 份当成没登记、重复插成 22 条（已实际踩到）。现改为按 `--gui` 参数认条目、命令只校验「是不是本 bin 目录下的 `*.cmd`」，命中时连 `command` 字段一起刷新
+- 注意：没有留旧名转发桩，外部机器上手工登记的老条目要跟着改
+
+## 20. TeleAgent 结论：暂不接入（2026-12-06 实测）
+
+- 安装 `C:\Program Files\TeleAgent`，版本 3.1.1，`resources\app.asar` 约 1 GB
+- 在 asar 里扫到打包版主动删调试开关：`if (app.isPackaged) for (const t of [...]) app.commandLine.removeSwitch(t)`，白名单头四条就是 `remote-debugging-port` / `inspect` / `inspect-brk` / `inspect-port`（全文 `removeSwitch` 98 处）→ 安装版一定删掉，冷启动也救不回来；实测带 `--remote-debugging-port=9233` 启动 24 秒内**零监听口**
+- 旁路也不通：随包的 Go 运行时 `TeleAgent.exe`（49MB，`runtimes\super-agent-code\bin`）无参数进 TUI，`--help`/`run`/`exec`/`mcp`/`serve`/`acp` 全是 `unknown command`；本地 hertz 服务 `/health` 200，其余全 401 `local_auth_missing`，token 由 `local-auth-session` / `ipc-auth` 在进程内下发
+- 要接等于逆向私有鉴权协议 + 专用 ACP 桥，工作量比前面任何一份都高一个量级，建议先不接

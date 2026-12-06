@@ -117,6 +117,16 @@ export function displayNameOf(model = {}) {
     { name: 'SenseNova-6.8-Flash-Lite', note: '', price: '' },
     { name: 'SenseNova-6.8-Flash', note: '', price: '' },
   ],
+  // 千问 GO（网页版工作台）：速度档位带倍率，具体模型不带
+  qianwengo: [
+    { name: '高级', note: '', price: '0.5x' },
+    { name: '标准', note: '', price: '0.3x' },
+    { name: '极速', note: '', price: '0.1x' },
+    { name: 'Qwen4-Max', note: '新', price: '' },
+    { name: 'Qwen3.8-Max', note: '', price: '' },
+    { name: 'Qwen3.8-Flash', note: '', price: '' },
+    { name: 'DeepSeek-V4.1-Flash', note: '', price: '' },
+  ],
 }
 
 export const cachePathOf = root => path.join(root, 'gui-models.json')

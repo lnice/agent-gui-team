@@ -180,6 +180,24 @@ export const GUI_TARGETS = {
       '--disable-features=CalculateNativeWinOcclusion',
     ],
   },
+  // 千问 GO：阿里自家 Chromium 壳（144.0.7559.86），页面是网页版工作台
+  // https://www.qianwen.com/chat/workbench —— 和「千问办公」(QwenWorkCN) 不是一份东西。
+  qianwengo: {
+    id: 'qianwengo',
+    name: '千问 GO',
+    port: 9233,
+    // 同端口还有个 launcher 页（desktop-pages/launcher），只认 /chat 那条
+    match: ['qianwen.com/chat'],
+    exe: 'C:\\Program Files\\QianwenApp\\qianwen.exe',
+    process: 'qianwen',
+    driver: 'qianwengo-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
 }
 
 export const TARGET_IDS = Object.keys(GUI_TARGETS)
