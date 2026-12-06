@@ -57,7 +57,13 @@ const count = (text, needle) => text.split(needle).length - 1
  * 补丁 A：GUI 项单独分组
  */
 function stageA(text) {
-  if (text.includes(MARK_A)) return { text, applied: false, note: '已有 CliList_Groups' }
+  // 老版本补丁把 CLI 那组也叫「本地 Agent」，会和上面的大标题重名 —— 统一改成「Agent CLI」
+  let upgraded = false
+  if (text.includes('heading("本地 Agent")')) {
+    text = text.split('heading("本地 Agent")').join('heading("Agent CLI")')
+    upgraded = true
+  }
+  if (text.includes(MARK_A)) return { text, applied: upgraded, note: upgraded ? '' : '已有 CliList_Groups' }
   const SIG = 'function CliList({ agents, known, scanning, refresh, selected, onPick, actions }) {'
   const USE = '(0, import_react33.createElement)(CliList, {'
   const USE_ALT = '(0, import_react66.createElement)(CliList, {'
@@ -82,7 +88,7 @@ function stageA(text) {
     '    return (0, import_react33.createElement)(CliList_Vanilla, { agents: all, known, scanning, refresh, selected, onPick, actions });',
     '  }',
     '  return (0, import_react33.createElement)("div", { className: "bt-cli-groups", style: { display: "flex", flexDirection: "column", gap: "8px" } },',
-    '    rest.length ? heading("本地 Agent") : null,',
+    '    rest.length ? heading("Agent CLI") : null,',
     '    rest.length ? (0, import_react33.createElement)(CliList_Vanilla, { agents: rest, known, scanning, refresh, selected, onPick, actions }) : null,',
     '    heading("Agent GUI"),',
     '    (0, import_react33.createElement)(CliList_Vanilla, { agents: gui, known, scanning, refresh, selected, onPick, actions })',

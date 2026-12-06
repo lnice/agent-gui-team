@@ -290,7 +290,7 @@ node bin/patch-dsbot-ui.mjs --print    # 只看会改什么
 效果：运行方式选「本地 Agent」后，列表分成两块——
 
 ```
-本地 Agent        ← Claude Code / Codex CLI …
+Agent CLI         ← Claude Code / Codex CLI …
 Agent GUI         ← WorkBuddy / WorkBuddy AI / Trae CN
 ```
 
@@ -505,5 +505,6 @@ node test\acp-test.mjs                     # 含模型协商用例
 node test\live-acp-models.mjs             # 真 CLI：session/new 报几条、set_model 收不收
 node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe 解析，确认条目形状
 ```
+
 
 

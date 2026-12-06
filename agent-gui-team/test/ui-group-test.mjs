@@ -50,7 +50,7 @@ const listsOf = tree => (tree.children ?? []).filter(child => child && child.typ
 {
   const tree = Groups({ agents, known: true, scanning: false, refresh() {}, selected: '', onPick() {}, actions: {} })
   assert.equal(tree.type, 'div')
-  assert.deepEqual(headingsOf(tree), ['本地 Agent', 'Agent GUI'])
+  assert.deepEqual(headingsOf(tree), ['Agent CLI', 'Agent GUI'])
   const lists = listsOf(tree)
   assert.equal(lists.length, 2)
   assert.deepEqual(lists[0].props.agents.map(a => a.name), ['Claude Code', 'Codex CLI'])
@@ -91,4 +91,5 @@ const listsOf = tree => (tree.children ?? []).filter(child => child && child.typ
 }
 
 console.log('UI 分组：CLI 与 GUI 分两组、无 GUI 时退回原样、只剩 GUI 时无空态、选中与回调透传、按路由兜底——全通过。')
+
 
