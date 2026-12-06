@@ -64,15 +64,22 @@ function createGate() {
  * @param {object} [deps.chat]      单 GUI 模式的会话级驱动（测试常用）
  * @param {object} [deps.chats]     ｜多 GUI 模式：{ [targetId]: chat }，一份 GUI 一个
  * @param {string[]} [deps.targets] 对外暴露的模型 id 顺序；默认取 chats 的键
+ * @param {object[]} [deps.models]  再铺一层"GUI 内部的模型"：
+ *   [{ id: 'trae/deepseek-v4.1-flash', target: 'trae', model: 'DeepSeek-V4.1-Flash', name, description }]
+ *   选中它 = 先用这份 GUI 切到该模型，再投递；每轮投递前都会核对一次（不一致才切）。
  * @param {object} deps.sessions    createSessionMap 的返回
  * @param {Function} [deps.log]
  * @param {number} [deps.replyTimeoutMs]
  */
-export function createGuiAdapter({ chat, chats, targets, sessions, log = () => {}, replyTimeoutMs = 10 * 60_000 } = {}) {
+export function createGuiAdapter({ chat, chats, targets, models, sessions, log = () => {}, replyTimeoutMs = 10 * 60_000 } = {}) {
   const pool = { ...(chats || {}) }
   if (chat) pool[MODEL] = chat
   const ids = (Array.isArray(targets) && targets.length ? targets : Object.keys(pool)).filter(id => pool[id])
   if (!ids.length) throw Object.assign(new Error('没有可用的 GUI'), { code: 'NO_DRIVER' })
+
+  // GUI 内部模型：id → 条目；只有 target 存在的那几条才算
+  const fineModels = (Array.isArray(models) ? models : []).filter(m => m && m.id && pool[m.target])
+  const modelById = new Map(fineModels.map(m => [m.id, m]))
 
   // 一份 GUI 一个闸门：两个窗口可以并行，同一个窗口只能串行
   const gates = new Map()
@@ -94,8 +101,12 @@ export function createGuiAdapter({ chat, chats, targets, sessions, log = () => {
 
   const targetOf = options => {
     const want = options?.model
+    if (modelById.has(want)) return modelById.get(want).target
     return pool[want] ? want : ids[0]
   }
+
+  /** 这次请求要的 GUI 内部模型（裸 id = 用界面当前那款，不切） */
+  const guiModelOf = options => modelById.get(options?.model)?.model ?? ''
 
   async function ensureConversation(target, sessionId) {
     const known = labelOf(target, sessionId)?.label
@@ -118,6 +129,13 @@ export function createGuiAdapter({ chat, chats, targets, sessions, log = () => {
 
     if (!user) return { text: '（这一轮没有收到文字）', label: '' }
 
+    // 每轮投递前核对模型：选的是「模型名 · GUI 名」就切过去，已经是它就不动
+    const wantModel = guiModelOf(options)
+    if (wantModel && typeof g.ensureModel === 'function') {
+      const ok = await g.ensureModel(wantModel)
+      if (!ok) log(`[agent-gui] ${nameOf(target)} 切不到「${wantModel}」，按当前模型继续`)
+    }
+
     const hint = await ensureConversation(target, sessionId)
     const prompt = buildChatPrompt({ system, user, botName: '' })
     const res = await g.ask(prompt, { signal: options?.signal, timeoutMs: replyTimeoutMs })
@@ -135,7 +153,7 @@ export function createGuiAdapter({ chat, chats, targets, sessions, log = () => {
   return {
     // registerAdapter 注册时会读这两个：providerInfo 的 id 必须等于路由，name 不能为空
     providerInfo(provider) {
-      return { id: provider, name: ids.length > 1 ? 'Agent GUI（WorkBuddy 系列）' : `${nameOf(ids[0])}（Agent GUI）` }
+      return { id: provider, name: ids.length > 1 ? 'Agent GUI' : `${nameOf(ids[0])}（Agent GUI）` }
     },
     // GUI 不是 HTTP 请求：重试由它自己的队列决定，这里声明"不重试"，别让 llm 层再补一次
     providerRetryPolicy() {
@@ -144,24 +162,36 @@ export function createGuiAdapter({ chat, chats, targets, sessions, log = () => {
 
     async listModels(route) {
       if (route !== ROUTE) return []
-      return ids.map(id => ({
-        provider: ROUTE,
-        id,
-        name: `${nameOf(id)}（Agent GUI）`,
-        description: `交给桌面上的 ${nameOf(id)} 干活，产物落文件系统`,
-        inputModalities: ['text'],
-      }))
+      return [
+        ...ids.map(id => ({
+          provider: ROUTE,
+          id,
+          name: `${nameOf(id)}（Agent GUI）`,
+          description: `交给桌面上的 ${nameOf(id)} 干活，用它界面里当前那款模型`,
+          inputModalities: ['text'],
+        })),
+        ...fineModels.map(m => ({
+          provider: ROUTE,
+          id: m.id,
+          name: `${m.name} · ${nameOf(m.target)}`,
+          description: m.description ? `${m.description}（${nameOf(m.target)}）` : `指定 ${nameOf(m.target)} 用「${m.model}」作答`,
+          inputModalities: ['text'],
+        })),
+      ]
     },
 
     async resolveModel(route, model) {
-      const id = pool[model] ? model : ids[0]
+      const hit = modelById.get(model)
+      const id = hit ? model : (pool[model] ? model : ids[0])
+      const target = hit ? hit.target : id
       return {
         provider: route || ROUTE,
         id,
-        name: `${nameOf(id)}（Agent GUI）`,
+        name: hit ? `${hit.name} · ${nameOf(hit.target)}` : `${nameOf(id)}（Agent GUI）`,
         inputModalities: ['text'],
         // GUI 不报窗口；给保守值，让上下文视图和压缩策略有据可依
         context: { contextWindow: 32_000 },
+        ...(hit ? { target } : {}),
       }
     },
 

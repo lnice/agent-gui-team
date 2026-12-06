@@ -192,27 +192,75 @@ export function createTraeChat(options = {}) {
   /** 把模型切到指定款（只在当前不是它的时候动） */
   async function ensureModel(name = cfg.model) {
     if (!name) return true
+    await ensureVisible()
     const s0 = await read()
     if (s0.model && s0.model.includes(name)) return true
     if (!(await clickBy(TRAE_SELECTORS.modelTrigger))) return false
+    const p = await ensure()
     const ok = await until(async () => {
-      const n = await (await ensure()).evaluate(`(() => [...document.querySelectorAll(${JSON.stringify(TRAE_SELECTORS.modelItem)})].filter(e => e.offsetHeight).length)()`)
+      const n = await p.evaluate(`(() => [...document.querySelectorAll(${JSON.stringify(TRAE_SELECTORS.modelItem)})].filter(e => e.offsetHeight).length)()`)
       return n > 0
     }, { timeoutMs: 5_000, intervalMs: 300 })
     if (!ok) return false
-    // 列表会滚动，先把目标滚进可视区再点（实测不滚会点到窗口外面去）
-    const clicked = await (await ensure()).evaluate(`(() => {
+
+    // 列表行很多、盒子只有 276px 高，超出盒子的行虽然挂载了，但按坐标点会点到盒子外面
+    // （真机上就点到了输入框/发送键）。所以每次都"滚到中心 → 重新量 → 确认在盒子里"。
+    const probe = () => p.evaluate(`(() => {
       const items = [...document.querySelectorAll(${JSON.stringify(TRAE_SELECTORS.modelItem)})];
-      const el = items.find(e => (e.innerText || '').includes(${JSON.stringify(name)}));
-      if (!el) return false;
+      const txt = e => (e.innerText || '').replace(/\\s+/g, ' ').trim();
+      const name = ${JSON.stringify(name)};
+      const el = items.find(e => { const t = txt(e); return t === name || t.startsWith(name + ' '); });
+      if (!el) return { found: false };
       el.scrollIntoView({ block: 'center' });
-      return true;
+      const list = document.querySelector(${JSON.stringify(TRAE_SELECTORS.modelList)});
+      const lr = list ? list.getBoundingClientRect() : null;
+      const r = el.getBoundingClientRect();
+      const inside = !!lr && r.top >= lr.top - 2 && r.bottom <= lr.bottom + 2 && r.height > 0;
+      return { found: true, inside, text: txt(el), x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), listTop: lr ? Math.round(lr.top) : -1, listBottom: lr ? Math.round(lr.bottom) : -1 };
     })()`)
-    if (!clicked) return false
-    await sleep(400)
-    const box = await (await ensure()).evaluate(`(() => {
+
+    let hit = null
+    for (let i = 0; i < 8; i += 1) {
+      const r = await probe()
+      if (r.found && r.inside) { hit = r; break }
+      if (r.found && !r.inside) {
+        // scrollIntoView 没把它弄进盒子（自定义滚动容器），手动挪一段再量
+        await p.evaluate(`(() => {
+          const list = document.querySelector(${JSON.stringify(TRAE_SELECTORS.modelList)});
+          const items = [...document.querySelectorAll(${JSON.stringify(TRAE_SELECTORS.modelItem)})];
+          const txt = e => (e.innerText || '').replace(/\\s+/g, ' ').trim();
+          const el = items.find(e => { const t = txt(e); return t === ${JSON.stringify(name)} || t.startsWith(${JSON.stringify(name)} + ' '); });
+          if (!list || !el) return false;
+          const delta = el.getBoundingClientRect().top - (list.getBoundingClientRect().top + list.clientHeight / 2);
+          list.scrollTop += delta;
+          return true;
+        })()`)
+      } else {
+        // 压根没挂载：往下滚一屏
+        const moved = await p.evaluate(`(() => {
+          const l = document.querySelector(${JSON.stringify(TRAE_SELECTORS.modelList)});
+          if (!l) return false;
+          const before = l.scrollTop;
+          l.scrollTop = Math.min(l.scrollHeight, l.scrollTop + Math.max(80, l.clientHeight - 40));
+          return l.scrollTop > before;
+        })()`)
+        if (!moved) break
+      }
+      await sleep(350)
+    }
+    if (!hit) {
+      // 找不到就把下拉收起来，别留在屏幕上
+      for (const type of ['rawKeyDown', 'keyUp']) {
+        await p.send('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: 27, key: 'Escape', code: 'Escape' })
+      }
+      return false
+    }
+
+    await sleep(300)
+    const box = await p.evaluate(`(() => {
       const items = [...document.querySelectorAll(${JSON.stringify(TRAE_SELECTORS.modelItem)})];
-      const el = items.find(e => (e.innerText || '').includes(${JSON.stringify(name)}));
+      const txt = e => (e.innerText || '').replace(/\\s+/g, ' ').trim();
+      const el = items.find(e => { const t = txt(e); return t === ${JSON.stringify(name)} || t.startsWith(${JSON.stringify(name)} + ' '); });
       if (!el) return null;
       const r = el.getBoundingClientRect();
       return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
@@ -237,6 +285,7 @@ export function createTraeChat(options = {}) {
    * 只读不动选择；如果下拉本来就是开着的，读完不复原（本来就是开着的）。
    */
   async function listModels() {
+    await ensureVisible()
     const p = await ensure()
     const opened = await p.evaluate(`(() => { const l = document.querySelector(${JSON.stringify(TRAE_SELECTORS.modelList)}); return !!(l && (l.offsetHeight || l.getClientRects().length)) })()`)
     if (!opened) {

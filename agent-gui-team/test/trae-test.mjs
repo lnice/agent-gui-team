@@ -39,7 +39,7 @@ assert.equal(typeof trae.ask, 'function')
 assert.equal(typeof trae.ensureModel, 'function', 'Trae 驱动要能切模型')
 const wb = createChatFor('workbuddy', {})
 assert.equal(typeof wb.ask, 'function')
-assert.equal(wb.ensureModel, undefined)
+assert.equal(typeof wb.ensureModel, 'function', 'WorkBuddy 也要能切模型（Bot 选的是 GUI 内部模型）')
 trae.close(); wb.close()
 
 // 5. 未知 GUI 直接报错，别静默用错驱动

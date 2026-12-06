@@ -315,6 +315,68 @@ export function createChatGui(options = {}) {
   }
 
   /**
+   * 把 GUI 切到指定模型（已经是它就不动）。
+   * 列表 79 条、虚拟滚动，所以是"边滚边找 → 找到滚进可视区 → 重新取坐标再点"。
+   * 名字按精确匹配优先，其次包含（工作台里 "Hy4" 和 "Hy4 flash" 同时存在，不能瞎包含）。
+   */
+  async function ensureModel(name) {
+    if (!name) return true
+    if ((await currentModel()) === name) return true
+
+    const p = await ensure()
+    if (!(await clickSelector('.cr-model-selector__trigger'))) return false
+    if (!(await until(modelOpen, { timeoutMs: 6_000, intervalMs: 300 }))) return false
+    await sleep(300)
+
+    const find = (exact) => p.evaluate(`(() => {
+      const items = [...document.querySelectorAll('.cr-model-selector__item')];
+      const nameOf = e => ((e.querySelector('.cr-model-selector__item-name') || {}).innerText || '').trim();
+      const el = items.find(e => ${exact ? `nameOf(e) === ${JSON.stringify(name)}` : `nameOf(e).includes(${JSON.stringify(name)})`});
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center' });
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2), got: nameOf(el) };
+    })()`)
+
+    let hit = null
+    for (let i = 0; i < 18 && !hit; i += 1) {
+      hit = await find(true)
+      if (!hit) {
+        const moved = await p.evaluate(`(() => {
+          const l = document.querySelector('.cr-model-selector__list');
+          if (!l) return false;
+          const before = l.scrollTop;
+          l.scrollTop = Math.min(l.scrollHeight, l.scrollTop + Math.max(80, l.clientHeight - 40));
+          return l.scrollTop > before;
+        })()`)
+        await sleep(300)
+        if (!moved) break
+      }
+    }
+    if (!hit) hit = await find(false)
+
+    if (!hit) {
+      // 找不到就别把下拉开着
+      if (await modelOpen()) await clickSelector('.cr-model-selector__trigger')
+      return false
+    }
+
+    await sleep(350)
+    // 滚过之后几何会变，重新取一次
+    const box = await p.evaluate(`(() => {
+      const items = [...document.querySelectorAll('.cr-model-selector__item')];
+      const nameOf = e => ((e.querySelector('.cr-model-selector__item-name') || {}).innerText || '').trim();
+      const el = items.find(e => nameOf(e) === ${JSON.stringify(name)}) || items.find(e => nameOf(e).includes(${JSON.stringify(name)}));
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) };
+    })()`)
+    if (!box) return false
+    await clickBox(box)
+    return until(async () => (await currentModel()) === name, { timeoutMs: 8_000, intervalMs: 400 })
+  }
+
+  /**
    * 读可选模型清单：点开下拉 → 边滚边收（列表有 79 条、可视区只有 ~9 条）→ 再点一次收起。
    * 返回 [{ name, note, price, raw }]，比如
    *   { name: 'Hy4 flash', note: '限时免费', price: '0.00x' }
@@ -513,6 +575,7 @@ export function createChatGui(options = {}) {
     conversations: async () => (await read()).cards,
     currentModel,
     listModels,
+    ensureModel,
     ask,
     close() { page?.close(); page = null },
   }

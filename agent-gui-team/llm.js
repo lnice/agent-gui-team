@@ -15,6 +15,7 @@ import { createSessionMap } from './src/llm/gui-sessions.js'
 import { createChatFor } from './src/drivers/chat-factory.js'
 import { resolveTarget } from './src/drivers/targets.js'
 import { resolveRoot } from './src/core/paths.js'
+import { readModelCache, expandModels } from './src/drivers/model-catalog.js'
 
 export const name = 'agent-gui-llm'
 export const inject = ['llm']
@@ -43,9 +44,16 @@ function buildChats(config = {}) {
 export function apply(ctx, config = {}) {
   const root = resolveRoot(config.workspace ? { AGENT_TEAM_WORKSPACE: config.workspace } : process.env)
   const chats = buildChats(config)
+  const ids = Object.keys(chats)
+
+  // 「GUI 内部模型」铺成模型条目：缓存（bin/refresh-models.mjs 生成）+ 内置兜底
+  const cache = config.modelCatalog === false ? null : readModelCache(root, m => ctx.logger?.info?.(`[agent-gui-llm] ${m}`))
+  const models = config.modelCatalog === false ? [] : expandModels(ids, cache, { log: m => ctx.logger?.info?.(`[agent-gui-llm] ${m}`) })
+
   const adapter = createGuiAdapter({
     chats,
-    targets: Object.keys(chats),
+    targets: ids,
+    models,
     sessions: createSessionMap(root),
     log: m => ctx.logger?.info?.(`[agent-gui-llm] ${m}`),
     replyTimeoutMs: (config.maxTaskMinutes ?? 10) * 60_000,
@@ -55,5 +63,5 @@ export function apply(ctx, config = {}) {
   ctx.effect(() => ctx.llm.registerAdapter([ROUTE], adapter))
   ctx.effect(() => () => { for (const c of Object.values(chats)) c.close() })
 
-  ctx.logger?.info?.(`[agent-gui-llm] 路由已挂：${ROUTE} / ${Object.keys(chats).join(', ')}`)
+  ctx.logger?.info?.(`[agent-gui-llm] 路由已挂：${ROUTE} / ${ids.join(', ')}；GUI 模型 ${models.length} 条${cache ? `（缓存 ${cache.updatedAt ?? '无时间'}）` : '（无缓存，用兜底清单）'}`)
 }

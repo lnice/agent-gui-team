@@ -101,7 +101,9 @@ assert.deepEqual(chans.map(c => c.gui), ['workbuddy', 'workbuddy-ai'])
   }
   entry.apply(ctx2, { targets: ['workbuddy', 'workbuddy-ai'], maxTaskMinutes: 1 })
   const models2 = await two[0].listModels('agent-gui')
-  assert.deepEqual(models2.map(m => m.id), ['workbuddy', 'workbuddy-ai'])
+  // 前两条是"一份 GUI 一个模型"，后面跟着"GUI 内部模型"（有缓存时才有，条数不限）
+  assert.deepEqual(models2.map(m => m.id).slice(0, 2), ['workbuddy', 'workbuddy-ai'])
+  assert.ok(models2.every(m => m.provider === 'agent-gui'))
   assert.match(models2[1].name, /WorkBuddy AI/)
   const resolved = await two[0].resolveModel('agent-gui', 'workbuddy-ai')
   assert.equal(resolved.id, 'workbuddy-ai')

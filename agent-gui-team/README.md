@@ -432,3 +432,36 @@ await chat.listModels()     // [{ name, note, price, raw, selected? }, …]
 再点一次触发器；Trae 用 Esc 就关。两份的条目结构也不一样：WorkBuddy 名字/徽标/消耗是三个
 独立 span（`__item-name` / `__item-badge` / `__item-credits`，选中态是 `--selected` 类），
 Trae 是整行 innerText 拼在一起，得按"最后一个 `\d.x` 是价格"拆（`src/drivers/model-label.js`）。
+
+## 模型怎么铺：GUI 内部模型也能在插件里选（2026-12-06）
+
+模型选择器现在是两层：
+
+| 层 | 例子 | 含义 |
+| --- | --- | --- |
+| 一份 GUI 一个 | `Trae CN（Agent GUI）` / `WorkBuddy（Agent GUI）` | 用这份 GUI **界面里当前那款**模型 |
+| GUI 内部模型 | `DeepSeek-V4.1-Flash · Trae CN`、`Hy4 flash · WorkBuddy` | 指名道姓用这款；每轮投递前核对，不一致就先切 |
+
+清单来源：`$DSH_HOME/agent-team/gui-models.json`，由
+
+```powershell
+node bin/refresh-models.mjs            # 三份都刷（会点开各 GUI 的模型下拉，只读不选）
+node bin/refresh-models.mjs --gui trae
+```
+
+生成；没缓存时退回 `src/drivers/model-catalog.js` 里的兜底清单。刷完重启 DSH 生效。
+
+**每轮投递前都会核对一次**（用户选的）：`adapter.run()` 里先 `chat.ensureModel(要的模型)`，
+已经是它就直接过（`currentModel()` 只读触发按钮上的字，不点面板），不是才点下拉切。
+切不动（GUI 没开、下拉里找不到）只记一条日志，按当前模型继续，不会把这一轮打挂。
+
+**约束（必须知道）**：Trae / WorkBuddy 的模型是**应用级**的，不是会话级。同一个 GUI 上
+两个 Bot 选了不同模型，就是每轮互相切一次——串行闸门能保证不出错，但每次切会多几秒界面操作，
+而且会改掉那个窗口里的全局选择。真要让两个 Bot 长期各用各的模型，绑不同 GUI（9222 / 9223 / 9224）。
+
+**切模型的两个坑**（真机踩的）：
+
+- Trae 的下拉盒子只有 276px 高，23 行全挂载但超出盒子的那些行，按坐标点会点到盒子外面的
+  输入框/发送键。必须先滚进盒子、重新量坐标再点。
+- 名字不能 `includes` 乱配：`Kimi-K3` 会先撞上 `Kimi-K3.1-Pro-Highspeed`。按"整行等于名字"
+  或"名字 + 空格开头"匹配。

@@ -1,0 +1,110 @@
+/**
+ * 模型目录：把「某份 GUI 里能选的那几款模型」铺成 DSH 能选的模型。
+ *
+ * 为什么需要缓存：GUI 的模型清单只能靠"点开下拉、边滚边收"读（WorkBuddy 79 条、Trae 23 条），
+ * 而且要求 GUI 正开着。DSH 启动时不能去点三个窗口，所以：
+ *   平时只用 `$DSH_HOME/agent-team/gui-models.json`（bin/refresh-models.mjs 生成）；
+ *   缓存没有/过期/某份 GUI 没读到，就退回下面这份内置兜底。
+ *
+ * 模型 id 规则：`<guiId>/<slug(模型名)>`，例如 `trae/deepseek-v4.1-flash`。
+ * 裸 id（`trae`）仍然保留，含义是"用这份 GUI 界面里当前那款"。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+
+/** 名字 → id 片段：DeepSeek-V4.1-Flash → deepseek-v4.1-flash，快速 → 快速 */
+export function slugify(name) {
+  return String(name ?? '')
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    // 中文模型名（WorkBuddy 的"快速/均衡/极致"）要留着，只清掉真正不安全的符号
+    .replace(/[^\p{L}\p{N}.\-_]/gu, '')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-|-$/g, '')
+}
+
+/** 内置兜底：缓存没读到时的最小可用集（真机上都是这几款） */
+export const FALLBACK_MODELS = {
+  workbuddy: [
+    { name: '快速', note: '', price: '0.15x' },
+    { name: '均衡', note: '', price: '0.50x' },
+    { name: '极致', note: '', price: '1.00x' },
+    { name: 'Hy4 flash', note: '限时免费', price: '0.00x' },
+    { name: 'DeepSeek-V4.1-Flash', note: '夜间折扣', price: '0.11x' },
+    { name: 'MiniMax-M4', note: '', price: '0.35x' },
+  ],
+  'workbuddy-ai': [
+    { name: '快速', note: '', price: '0.15x' },
+    { name: '均衡', note: '', price: '0.50x' },
+    { name: '极致', note: '', price: '1.00x' },
+    { name: 'Hy4 flash', note: '限时免费', price: '0.00x' },
+    { name: 'DeepSeek-V4.1-Flash', note: '夜间折扣', price: '0.11x' },
+  ],
+  trae: [
+    { name: 'DeepSeek-V4.1-Flash', note: '闲时折扣', price: '0.06x' },
+    { name: 'Kuka-T', note: '限时免费', price: '0.00x' },
+    { name: 'Seed-Code', note: '专属补贴', price: '0.06x' },
+    { name: 'GLM-5.3-Flash', note: '', price: '0.08x' },
+  ],
+}
+
+export const cachePathOf = root => path.join(root, 'gui-models.json')
+
+/** 读缓存；坏了就当没有 */
+export function readModelCache(root, log = () => {}) {
+  try {
+    const raw = fs.readFileSync(cachePathOf(root), 'utf8')
+    const json = JSON.parse(raw)
+    if (!json || typeof json !== 'object' || !json.targets) return null
+    return json
+  } catch (err) {
+    if (err?.code !== 'ENOENT') log(`模型缓存读不了：${err.message}`)
+    return null
+  }
+}
+
+export function writeModelCache(root, data) {
+  fs.mkdirSync(root, { recursive: true })
+  fs.writeFileSync(cachePathOf(root), `${JSON.stringify(data, null, 2)}\n`, 'utf8')
+  return cachePathOf(root)
+}
+
+/** 缓存多久算旧：默认 7 天，DSH 每次启动不会因为旧缓存直接不认 */
+export const CACHE_TTL_MS = 7 * 24 * 60 * 60_000
+
+export const cacheFresh = (cache, now = Date.now()) =>
+  !!(cache?.updatedAt && now - Date.parse(cache.updatedAt) < CACHE_TTL_MS)
+
+/**
+ * 展开成适配器要的模型条目。
+ * @param {string[]} targetIds  要铺哪几份 GUI
+ * @param {object|null} cache   readModelCache 的结果
+ * @returns {{id:string, target:string, model:string, name:string, description:string}[]}
+ */
+export function expandModels(targetIds, cache, { log = () => {} } = {}) {
+  const out = []
+  for (const targetId of targetIds) {
+    const fromCache = cache?.targets?.[targetId]?.models
+    const list = Array.isArray(fromCache) && fromCache.length ? fromCache : FALLBACK_MODELS[targetId] ?? []
+    if (!Array.isArray(fromCache) || !fromCache.length) log(`${targetId} 没有模型缓存，用内置兜底清单`)
+    const used = new Set()
+    for (const m of list) {
+      const base = slugify(m.name)
+      if (!base) continue
+      let id = `${targetId}/${base}`
+      let n = 2
+      while (used.has(id)) { id = `${targetId}/${base}-${n}`; n += 1 }
+      used.add(id)
+      out.push({
+        id,
+        target: targetId,
+        model: m.name,
+        name: m.name,
+        price: m.price || '',
+        note: m.note || '',
+        description: [m.note, m.price].filter(Boolean).join(' '),
+      })
+    }
+  }
+  return out
+}
