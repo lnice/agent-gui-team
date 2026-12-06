@@ -543,6 +543,52 @@ function stageQ(text) {
 }
 
 /**
+ * 补丁 R：Agent GUI 列表默认只露 5 行，后面跟一个「展开更多」
+ * 15 份 GUI 一次全铺开，新建 Bot 时列表太长，要滚很久才能看到预设/创建。
+ * 展开状态只放组件里（useState），不影响已有选择。
+ */
+function stageR(text) {
+  const MARK = '补丁 R'
+  const SIG = 'function CliList_Groups({ agents, known, scanning, refresh, selected, onPick, actions }) {\n  useAgentGuiStatus();\n'
+  const SIG2 = 'function CliList_Groups({ agents, known, scanning, refresh, selected, onPick, actions }) {\n  useAgentGuiStatus();\n  /* 补丁 R：Agent GUI 默认只露 5 行 */\n  var __guiMore = (0, import_react33.useState)(false);\n  var __guiShowAll = __guiMore[0], __guiSetShowAll = __guiMore[1];\n'
+  const RET = '  return (0, import_react33.createElement)("div", { className: "bt-cli-groups", style: { display: "flex", flexDirection: "column", gap: "8px" } },'
+  const RET2 = [
+    '  var __guiShown = __guiShowAll ? gui : gui.slice(0, 5);',
+    '  var __guiRest = gui.length - __guiShown.length;',
+    '  /* 补丁 R：Agent GUI 默认只露 5 行 */',
+    RET,
+  ].join('\n')
+  const LIST = '    (0, import_react33.createElement)(CliList_Vanilla, { agents: gui, known, scanning, refresh, selected, onPick, actions })\n  );\n}'
+  const LIST2 = [
+    '    (0, import_react33.createElement)(CliList_Vanilla, { agents: __guiShown, known, scanning, refresh, selected, onPick, actions }),',
+    '    gui.length > 5 ? (0, import_react33.createElement)("button", {',
+    '      type: "button",',
+    '      className: "bt-soft bt-soft-sm",',
+    '      style: { width: "100%", justifyContent: "center" },',
+    '      "aria-expanded": __guiShowAll ? "true" : "false",',
+    '      onClick: function () { __guiSetShowAll(!__guiShowAll); }',
+    '    }, __guiShowAll ? t("Show fewer agents") : t("Show all agents") + " (" + __guiRest + ")") : null',
+    '  );',
+    '}',
+  ].join('\n')
+  // 字典：中文本地化（用独立键，免得被 ds-bot 自己已有的 "Show all" 译文盖掉）
+  const DICT = '      "Change and start a new part": "更换并开新的一段",'
+  const DICT2 = [
+    DICT,
+    '      "Show all agents": "展开更多",',
+    '      "Show fewer agents": "收起",',
+  ].join('\n')
+
+  if (text.includes(MARK)) return { text, applied: false, note: 'GUI 列表已折叠' }
+  for (const [name, anchor] of [['CliList_Groups 头部', SIG], ['分组 return', RET], ['GUI 列表调用', LIST], ['中文词典', DICT]]) {
+    if (count(text, anchor) !== 1) return { text, applied: false, error: `锚点不对：${name} 出现 ${count(text, anchor)} 次` }
+  }
+  let next = text.replace(SIG, SIG2).replace(RET, RET2).replace(LIST, LIST2).replace(DICT, DICT2)
+  if (!next.includes(MARK) || next === text) return { text, applied: false, error: '改写没生效（GUI 折叠）' }
+  return { text: next, applied: true }
+}
+
+/**
  * 补丁 E：登录状态文案按 signedIn 判定
  * 补丁 C 只看了 ok（连得上 GUI），Qoder 未登录但连得上，会误显示「已登录」。
  */
@@ -570,7 +616,8 @@ if (dryRun) {
   const n = stageN(m.text)
   const p = stageP(n.text)
   const q = stageQ(p.text)
-  const h = stageH(q.text)
+  const r = stageR(q.text)
+  const h = stageH(r.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
   process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
@@ -586,12 +633,13 @@ if (dryRun) {
   process.stdout.write(`补丁 N（豆包工作归组）：${n.error ?? (n.applied ? '会改' : n.note)}\n`)
   process.stdout.write(`补丁 P（新建 Bot 用自带头像）：${p.error ?? (p.applied ? '会改' : p.note)}\n`)
   process.stdout.write(`补丁 Q（本地 Agent 也能选预设）：${q.error ?? (q.applied ? '会改' : q.note)}\n`)
+  process.stdout.write(`补丁 R（Agent GUI 折叠 5 行）：${r.error ?? (r.applied ? '会改' : r.note)}\n`)
   process.stdout.write(`补丁 H（GUI 图标）：${h.error ?? (h.applied ? '会改' : h.note)}\n`)
   process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['P（新建 Bot 用自带头像）', stageP], ['Q（本地 Agent 也能选预设）', stageQ], ['H（GUI 图标）', stageH]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['P（新建 Bot 用自带头像）', stageP], ['Q（本地 Agent 也能选预设）', stageQ], ['R（Agent GUI 折叠 5 行）', stageR], ['H（GUI 图标）', stageH]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)
