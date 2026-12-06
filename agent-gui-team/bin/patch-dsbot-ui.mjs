@@ -521,6 +521,28 @@ function stageP(text) {
 }
 
 /**
+ * 补丁 Q：本地 Agent 建的 Bot 也吃「Agent 预设」
+ * ds-bot 把预设选择器只在「内置引擎」下画出来，建 Bot 时也不把预设传下去，
+ * 结果 GUI 建的 Bot 永远是默认预设。这里放开三处：新建弹窗的那一栏、传参、Bot 详情卡片。
+ */
+function stageQ(text) {
+  const MARK = '补丁 Q'
+  const FIELD = '    !local ? (0, import_react66.createElement)(\n      "div",\n      { className: "bt-field" },\n      (0, import_react66.createElement)("span", { className: "bt-field-label" }, t("Agent preset")),'
+  const FIELD2 = '    true ? /* 补丁 Q：本地 Agent 也能选预设 */ (0, import_react66.createElement)(\n      "div",\n      { className: "bt-field" },\n      (0, import_react66.createElement)("span", { className: "bt-field-label" }, t("Agent preset")),'
+  const CARD = '    !bot.engine ? (0, import_react42.createElement)(\n      SettingCard,\n      { title: t("Agent preset") },'
+  const CARD2 = '    true ? /* 补丁 Q：本地 Agent 也看得到预设 */ (0, import_react42.createElement)(\n      SettingCard,\n      { title: t("Agent preset") },'
+  const PAY = 'agentPreset: local ? void 0 : pickedPreset'
+  const PAY2 = 'agentPreset: pickedPreset'
+  if (text.includes(MARK)) return { text, applied: false, note: '本地 Agent 已能吃预设' }
+  for (const [name, anchor] of [['新建弹窗的预设栏', FIELD], ['详情里的预设卡片', CARD], ['建 Bot 的预设传参', PAY]]) {
+    if (count(text, anchor) !== 1) return { text, applied: false, error: `锚点不对：${name} 出现 ${count(text, anchor)} 次` }
+  }
+  let next = text.replace(FIELD, FIELD2).replace(CARD, CARD2).replace(PAY, PAY2)
+  if (!next.includes(MARK) || next === text) return { text, applied: false, error: '改写没生效（Agent 预设）' }
+  return { text: next, applied: true }
+}
+
+/**
  * 补丁 E：登录状态文案按 signedIn 判定
  * 补丁 C 只看了 ok（连得上 GUI），Qoder 未登录但连得上，会误显示「已登录」。
  */
@@ -547,7 +569,8 @@ if (dryRun) {
   const m = stageM(l.text)
   const n = stageN(m.text)
   const p = stageP(n.text)
-  const h = stageH(p.text)
+  const q = stageQ(p.text)
+  const h = stageH(q.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
   process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
@@ -562,12 +585,13 @@ if (dryRun) {
   process.stdout.write(`补丁 M（OrcaTerm 归组）：${m.error ?? (m.applied ? '会改' : m.note)}\n`)
   process.stdout.write(`补丁 N（豆包工作归组）：${n.error ?? (n.applied ? '会改' : n.note)}\n`)
   process.stdout.write(`补丁 P（新建 Bot 用自带头像）：${p.error ?? (p.applied ? '会改' : p.note)}\n`)
+  process.stdout.write(`补丁 Q（本地 Agent 也能选预设）：${q.error ?? (q.applied ? '会改' : q.note)}\n`)
   process.stdout.write(`补丁 H（GUI 图标）：${h.error ?? (h.applied ? '会改' : h.note)}\n`)
   process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['P（新建 Bot 用自带头像）', stageP], ['H（GUI 图标）', stageH]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF], ['G（千问办公归组）', stageG], ['I（Loomy 归组）', stageI], ['J（小浣熊归组）', stageJ], ['K（千问 GO 归组）', stageK], ['L（MiniMax Code 归组）', stageL], ['M（OrcaTerm 归组）', stageM], ['N（豆包工作归组）', stageN], ['P（新建 Bot 用自带头像）', stageP], ['Q（本地 Agent 也能选预设）', stageQ], ['H（GUI 图标）', stageH]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)
