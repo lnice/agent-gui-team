@@ -14,10 +14,20 @@ import { createSessionMap, readMap } from '../src/llm/gui-sessions.js'
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-acp-'))
 const sessions = createSessionMap(root)
 
-const fakeChat = ({ delayMs = 0, fail } = {}) => {
-  const state = { current: '', creates: 0, prompts: [], conversations: [] }
+const fakeChat = ({ delayMs = 0, fail, model = '', switching = true } = {}) => {
+  const state = { current: '', creates: 0, prompts: [], conversations: [], model, ensureCalls: [] }
   return {
     state,
+    async currentModel() {
+      if (!state.model) throw new Error('读不到')
+      return state.model
+    },
+    async ensureModel(name) {
+      state.ensureCalls.push(name)
+      if (!switching) return false
+      state.model = name
+      return true
+    },
     async openConversation(label) {
       if (!state.conversations.includes(label)) return false
       state.current = label
@@ -53,7 +63,14 @@ const fakeChat = ({ delayMs = 0, fail } = {}) => {
 function harness(deps = {}) {
   const out = []
   const chat = fakeChat(deps)
-  const server = createAcpServer({ chat, sessions: deps.sessions ?? sessions, write: m => out.push(m), log: () => {} })
+  const server = createAcpServer({
+    chat,
+    sessions: deps.sessions ?? sessions,
+    write: m => out.push(m),
+    log: () => {},
+    models: deps.models ?? [],
+    readCurrentModel: deps.readCurrentModel ?? (() => chat.currentModel()),
+  })
   const call = (method, params, id = out.length + 1) => {
     server.onLine(JSON.stringify({ jsonrpc: '2.0', id, method, params }))
     return new Promise(r => setTimeout(() => r(out.filter(m => m.id === id).at(-1)), deps.wait ?? 30))
@@ -216,4 +233,33 @@ assert.equal(promptTextOf([{ type: 'text', text: '甲' }, { type: 'image', data:
   assert.match(err.error.message, /弹窗|APPROVAL|gui/i)
 }
 
-console.log('ACP 服务端：握手、会话新建/恢复、流式回字、多会话隔离、取消、未知方法、stdio 切包、错误外传——全通过。')
+// 11. 模型协商：session/new 报 models，set_model 记住，投递前切
+{
+  const models = [
+    { modelId: 'hy4-flash', name: 'Hy4 flash' },
+    { modelId: 'deepseek-v4.1-flash', name: 'DeepSeek-V4.1-Flash' },
+  ]
+  const h = harness({ models, model: 'Hy4 flash' })
+  const created = await h.call('session/new', { cwd: 'C:\\work' })
+  const { sessionId } = created.result
+  assert.equal(created.result.models.currentModelId, 'hy4-flash', '当前模型要能对上 GUI 实况')
+  assert.equal(created.result.models.availableModels.length, 2)
+
+  // 选一个别的
+  await h.call('session/set_model', { sessionId, modelId: 'deepseek-v4.1-flash' })
+  h.server.onLine(JSON.stringify({ jsonrpc: '2.0', id: 'p1', method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: '你好' }] } }))
+  await new Promise(r => setTimeout(r, 60))
+  assert.deepEqual(h.chat.state.ensureCalls, ['DeepSeek-V4.1-Flash'], '投递前应切到 Bot 选的模型')
+  assert.equal(h.chat.state.model, 'DeepSeek-V4.1-Flash')
+
+  // 非法 modelId：明确报错，别静默
+  const bad = await h.call('session/set_model', { sessionId, modelId: 'nope' })
+  assert.equal(bad.error.code, -32602)
+
+  // 已经在目标模型上就不该乱点（ensureModel 幂等由驱动保证，这里只验证调用次数）
+  h.server.onLine(JSON.stringify({ jsonrpc: '2.0', id: 'p2', method: 'session/prompt', params: { sessionId, prompt: [{ type: 'text', text: '再来' }] } }))
+  await new Promise(r => setTimeout(r, 60))
+  assert.equal(h.chat.state.ensureCalls.length, 2)
+}
+
+console.log('ACP 服务端：握手、会话新建/恢复、流式回字、多会话隔离、取消、未知方法、stdio 切包、错误外传、模型协商——全通过。')

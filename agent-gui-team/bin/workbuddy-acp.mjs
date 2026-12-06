@@ -17,6 +17,7 @@ import { createSessionMap } from '../src/llm/gui-sessions.js'
 import { createChatFor } from '../src/drivers/chat-factory.js'
 import { resolveTarget } from '../src/drivers/targets.js'
 import { resolveRoot } from '../src/core/paths.js'
+import { readModelCache, expandModels } from '../src/drivers/model-catalog.js'
 
 const argv = process.argv.slice(2)
 const argOf = (name, fallback) => {
@@ -46,6 +47,37 @@ try {
 }
 
 log(`ACP 就绪（${target.name}@${port}），会话映射：${root}`)
-serveAcp({ input: process.stdin, output: process.stdout, chat, sessions, log, agentName: target.name })
+
+// 上报这份 GUI 能选哪些模型：不上报的话，Bot 详情里的"模型"只有「CLI 默认」。
+// 清单来自缓存（bin/refresh-models.mjs），没有就用兜底；modelId 用 slug，name 是给人看的。
+const catalog = expandModels([target.id], readModelCache(root))
+const acpModels = catalog.map(m => ({
+  modelId: m.id.slice(`${target.id}/`.length),
+  name: m.name,
+  description: m.description || undefined,
+}))
+log(`上报模型 ${acpModels.length} 个：${acpModels.slice(0, 4).map(m => m.name).join('、')}${acpModels.length > 4 ? '…' : ''}`)
+
+// 当前模型优先问 GUI，读不到就用缓存里记的（窗口没开也不至于报错）
+const cachedCurrent = readModelCache(root)?.targets?.[target.id]?.current ?? ''
+const currentModelName = async () => {
+  try {
+    const live = await Promise.race([chat.currentModel?.() ?? '', new Promise(r => setTimeout(() => r(''), 2500))])
+    return live || cachedCurrent
+  } catch {
+    return cachedCurrent
+  }
+}
+
+serveAcp({
+  input: process.stdin,
+  output: process.stdout,
+  chat,
+  sessions,
+  log,
+  agentName: target.name,
+  models: acpModels,
+  readCurrentModel: currentModelName,
+})
 
 process.stdin.on('end', () => { chat.close(); process.exit(0) })

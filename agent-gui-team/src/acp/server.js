@@ -46,8 +46,11 @@ export function promptTextOf(prompt) {
  * @param {object} deps.sessions  createSessionMap 的返回（键用 ACP sessionId）
  * @param {Function} [deps.log]
  * @param {string} [deps.cwd]     默认工作目录（ACP 每会话会给 cwd，这里只做记录）
+ * @param {Array}  [deps.models]  GUI 内部可选模型 [{ modelId, name, description }]。
+ *   不上报的话，ds-bot 的 Bot 详情里"模型"只有一项「CLI 默认」——因为 ACP 侧没声明过别的。
+ * @param {Function} [deps.readCurrentModel] 读 GUI 当前模型（可选，读不到就用 models[0]）
  */
-export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy GUI' }) {
+export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy GUI', models = [], readCurrentModel }) {
   const send = message => write(message)
   const reply = (id, result) => send({ jsonrpc: '2.0', id, result })
   const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } })
@@ -77,6 +80,13 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     if (!entry) throw rpcError(-32002, 'Unknown session')
     if (!text) return { stopReason: 'end_turn' }
 
+    // Bot 详情里选了具体模型就先切过去（每轮核对：已经是它就不动）
+    const wantName = entry.modelId ? models.find(m => m.modelId === entry.modelId)?.name : ''
+    if (wantName && typeof chat.ensureModel === 'function') {
+      const ok = await chat.ensureModel(wantName).catch(error => { log(`切模型失败：${error?.message ?? error}`); return false })
+      if (!ok) log(`切不到「${wantName}」，按 GUI 当前模型继续`)
+    }
+
     await ensureConversation(acpId, entry.cwd)
     // ACP 没有独立的 system 通道：ds-bot 会把团队指令、Bot 身份和本轮消息一起
     // 拼进这次 prompt 的文字里，所以这里原样交给 GUI，不再套我们自己的抬头。
@@ -102,6 +112,24 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     return { stopReason: signal?.aborted ? 'cancelled' : 'end_turn', usage: { calls: 1 } }
   }
 
+  /** presentModels() 的唯一出口：ACP 的 models 形状；没模型时保持老形状（空数组） */
+  const modelPayload = (currentModelId) => (models.length
+    ? { currentModelId: currentModelId || models[0].modelId, availableModels: models }
+    : [])
+
+  async function currentModelIdSafe() {
+    try {
+      // 读 GUI 实况要过 CDP，慢的时候别把 session/new 拖黄（ds-bot 的探测有超时）
+      const now = readCurrentModel
+        ? await Promise.race([readCurrentModel(), new Promise(r => setTimeout(() => r(''), 3000))])
+        : ''
+      const hit = models.find(m => m.name && now && (now === m.name || now.startsWith(`${m.name} `) || now.includes(m.name)))
+      return hit?.modelId ?? models[0]?.modelId
+    } catch {
+      return models[0]?.modelId
+    }
+  }
+
   const handlers = {
     initialize(params) {
       return {
@@ -116,21 +144,21 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       }
     },
 
-    'session/new'(params) {
+    async 'session/new'(params) {
       const acpId = `gui-${randomUUID()}`
-      live.set(acpId, { label: '', cwd: params?.cwd ?? defaultCwd, controller: null })
+      live.set(acpId, { label: '', cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '' })
       log(`新会话 ${acpId}（cwd=${params?.cwd ?? defaultCwd}）`)
-      return { sessionId: acpId, modes: [], models: [] }
+      return { sessionId: acpId, modes: [], models: modelPayload(await currentModelIdSafe()) }
     },
 
-    'session/load'(params) {
+    async 'session/load'(params) {
       const acpId = String(params?.sessionId ?? '')
       if (!acpId) throw rpcError(-32602, 'sessionId is required')
       const known = sessions.get(acpId)
       if (!known) throw rpcError(-32002, `Unknown session ${acpId}`)
-      live.set(acpId, { label: known.label, cwd: params?.cwd ?? defaultCwd, controller: null })
+      live.set(acpId, { label: known.label, cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '' })
       log(`恢复会话 ${acpId} → 「${known.label}」`)
-      return { modes: [], models: [] }
+      return { modes: [], models: modelPayload(await currentModelIdSafe()) }
     },
 
     'session/prompt'(params) {
@@ -156,8 +184,19 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       return {}
     },
 
-    // 我们不上报 models/modes/configOptions，这些调用按空操作回，避免 ds-bot 反复退避重试
-    'session/set_model': () => ({}),
+    'session/set_model'(params) {
+      const acpId = String(params?.sessionId ?? '')
+      const entry = live.get(acpId)
+      const modelId = String(params?.modelId ?? '')
+      if (!entry) throw rpcError(-32002, 'Unknown session')
+      if (!modelId) return {}
+      if (models.length && !models.some(m => m.modelId === modelId)) {
+        throw rpcError(-32602, `unknown modelId: ${modelId}`)
+      }
+      entry.modelId = modelId
+      log(`会话 ${acpId} 选模型 → ${modelId}`)
+      return {}
+    },
     'session/set_mode': () => ({}),
     'session/set_config_option': () => ({}),
   }

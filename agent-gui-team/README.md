@@ -465,3 +465,30 @@ node bin/refresh-models.mjs --gui trae
   输入框/发送键。必须先滚进盒子、重新量坐标再点。
 - 名字不能 `includes` 乱配：`Kimi-K3` 会先撞上 `Kimi-K3.1-Pro-Highspeed`。按"整行等于名字"
   或"名字 + 空格开头"匹配。
+
+## 「本地 Agent」里也要能选到 GUI 的模型（2026-12-06）
+
+现象：Bot 详情里选了「Agent GUI」，模型下拉只有一个「CLI 默认」。
+
+原因在 ACP 协议层，不在 UI：ds-bot 只从 `session/new` 回复的
+`models.availableModels`（或 `configOptions` 里 category=model 的选项）读清单，我们以前回的是
+`models: []`，它就当这个 CLI 只有默认模型。
+
+现在 `src/acp/server.js`：
+
+- `session/new` / `session/load` 回 `models: { currentModelId, availableModels }`；
+  `currentModelId` 优先读 GUI 实况（`chat.currentModel()`，3 秒超时），读不到退回缓存里的 `current`。
+- `session/set_model` 记下"这个 ACP 会话要哪款"，非法 modelId 回 `-32602` 而不是静默吞掉。
+- `runPrompt()` 投递前先 `chat.ensureModel(那款的名字)`，已经在它上面就跳过。
+
+`bin/workbuddy-acp.mjs` 从 `gui-models.json` 展开本 GUI 的清单当 `availableModels`：
+`modelId` 用 slug（`deepseek-v4.1-flash`），`name` 就是界面上的名字（`DeepSeek-V4.1-Flash`）。
+清单是进程启动时读缓存，所以**刷完模型缓存要重开 Bot 会话**（或重启 DSH）；窗口没开也不影响列表。
+
+验证（不需要点界面）：
+
+```powershell
+node test\acp-test.mjs                     # 含模型协商用例
+node test\probe-acp-models.mjs             # 真 CLI：session/new 报几条、set_model 收不收
+node test\probe-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe 解析，确认条目形状
+```
