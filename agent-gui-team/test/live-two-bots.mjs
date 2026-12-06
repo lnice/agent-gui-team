@@ -13,7 +13,7 @@ import { createChatGui } from '../src/drivers/workbuddy-chat.js'
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-live-bots-'))
 const sessions = createSessionMap(root)
-const chat = createChatGui({ port: 9222, replyTimeoutMs: 4 * 60_000 })
+const chat = createChatGui({ port: Number(process.env.CHAT_PORT ?? 9222), replyTimeoutMs: 4 * 60_000 })
 const adapter = createGuiAdapter({ chat, sessions, log: m => console.log('  ·', m) })
 
 const say = async (sessionId, text) => {
@@ -50,3 +50,4 @@ const pass = /青柠/.test(a2) && !/青柠/.test(b2)
 console.log(pass ? '\n通过：A 记得自己的暗号，B 不知道 —— 上下文各自隔离。' : '\n未通过：上下文串了或丢了，看上面正文。')
 chat.close()
 process.exit(pass ? 0 : 1)
+

@@ -13,9 +13,13 @@
  *   3. 每个 session（= 一个 Bot）绑一张 GUI 会话卡片，切过去再说话 —— 上下文各管各的。
  */
 import { buildChatPrompt, systemTextOf, userTextOf } from './gui-sessions.js'
+import { GUI_TARGETS } from '../drivers/targets.js'
 
 export const ROUTE = 'agent-gui'
 export const MODEL = 'workbuddy'
+
+/** 模型 id 就是 GUI 的 id：workbuddy / workbuddy-ai */
+const nameOf = id => GUI_TARGETS[id]?.name ?? id
 
 const chunk = {
   start: (index = 0) => ({ type: 'block-start', index, blockType: 'text' }),
@@ -57,49 +61,81 @@ function createGate() {
 
 /**
  * @param {object} deps
- * @param {object} deps.chat       会话级驱动（createChatGui 的返回，或测试替身）
- * @param {object} deps.sessions   createSessionMap 的返回
+ * @param {object} [deps.chat]      单 GUI 模式的会话级驱动（测试常用）
+ * @param {object} [deps.chats]     ｜多 GUI 模式：{ [targetId]: chat }，一份 GUI 一个
+ * @param {string[]} [deps.targets] 对外暴露的模型 id 顺序；默认取 chats 的键
+ * @param {object} deps.sessions    createSessionMap 的返回
  * @param {Function} [deps.log]
  * @param {number} [deps.replyTimeoutMs]
  */
-export function createGuiAdapter({ chat, sessions, log = () => {}, replyTimeoutMs = 10 * 60_000 } = {}) {
-  const gate = createGate()
+export function createGuiAdapter({ chat, chats, targets, sessions, log = () => {}, replyTimeoutMs = 10 * 60_000 } = {}) {
+  const pool = { ...(chats || {}) }
+  if (chat) pool[MODEL] = chat
+  const ids = (Array.isArray(targets) && targets.length ? targets : Object.keys(pool)).filter(id => pool[id])
+  if (!ids.length) throw Object.assign(new Error('没有可用的 GUI'), { code: 'NO_DRIVER' })
 
-  async function ensureConversation(sessionId) {
-    const known = sessions.get(sessionId)?.label
+  // 一份 GUI 一个闸门：两个窗口可以并行，同一个窗口只能串行
+  const gates = new Map()
+  const gateFor = id => {
+    if (!gates.has(id)) gates.set(id, createGate())
+    return gates.get(id)
+  }
+
+  // 多 GUI 时，同一个 Bot 在两份 GUI 里的卡片标题不同，映射键要带 GUI 前缀
+  const multi = ids.length > 1
+  const keyOf = (targetId, sessionId) => (multi ? `${targetId}::${sessionId}` : sessionId)
+  const labelOf = (targetId, sessionId) => {
+    const key = keyOf(targetId, sessionId)
+    const hit = sessions.get(key)
+    if (hit) return hit
+    // 老映射没带前缀：只有默认那份 GUI 能沿用，别让两个 Bot 抢同一张卡
+    return targetId === MODEL ? sessions.get(sessionId) : undefined
+  }
+
+  const targetOf = options => {
+    const want = options?.model
+    return pool[want] ? want : ids[0]
+  }
+
+  async function ensureConversation(target, sessionId) {
+    const known = labelOf(target, sessionId)?.label
+    const g = pool[target]
     if (known) {
-      const ok = await chat.openConversation(known)
+      const ok = await g.openConversation(known)
       if (ok) return known
-      log(`[agent-gui] 找不到会话「${known}」，新建一个`)
+      log(`[agent-gui] ${nameOf(target)} 上找不到会话「${known}」，新建一个`)
     }
-    await chat.newConversation()
+    await g.newConversation()
     return ''
   }
 
   async function run(options) {
+    const target = targetOf(options)
+    const g = pool[target]
     const sessionId = options?.sessionId
     const user = userTextOf(options?.messages)
     const system = systemTextOf(options)
 
     if (!user) return { text: '（这一轮没有收到文字）', label: '' }
 
-    const hint = await ensureConversation(sessionId)
+    const hint = await ensureConversation(target, sessionId)
     const prompt = buildChatPrompt({ system, user, botName: '' })
-    const res = await chat.ask(prompt, { signal: options?.signal, timeoutMs: replyTimeoutMs })
+    const res = await g.ask(prompt, { signal: options?.signal, timeoutMs: replyTimeoutMs })
 
     // 第一次说话后，卡片标题才有意义：记下来，下次直接切回来
-    if (sessionId && !hint && res.conversationLabel) sessions.set(sessionId, res.conversationLabel)
+    const key = keyOf(target, sessionId)
+    if (sessionId && !hint && res.conversationLabel) sessions.set(key, res.conversationLabel)
     else if (sessionId && hint && res.conversationLabel && res.conversationLabel !== hint) {
       // 标题随时间变化（"3分钟前"被剥掉后仍可能改名），跟着更新
-      sessions.set(sessionId, res.conversationLabel)
+      sessions.set(key, res.conversationLabel)
     }
-    return { text: res.text, label: res.conversationLabel, minutes: res.minutes }
+    return { text: res.text, label: res.conversationLabel, minutes: res.minutes, target }
   }
 
   return {
     // registerAdapter 注册时会读这两个：providerInfo 的 id 必须等于路由，name 不能为空
     providerInfo(provider) {
-      return { id: provider, name: 'WorkBuddy（Agent GUI）' }
+      return { id: provider, name: ids.length > 1 ? 'Agent GUI（WorkBuddy 系列）' : `${nameOf(ids[0])}（Agent GUI）` }
     },
     // GUI 不是 HTTP 请求：重试由它自己的队列决定，这里声明"不重试"，别让 llm 层再补一次
     providerRetryPolicy() {
@@ -108,20 +144,21 @@ export function createGuiAdapter({ chat, sessions, log = () => {}, replyTimeoutM
 
     async listModels(route) {
       if (route !== ROUTE) return []
-      return [{
+      return ids.map(id => ({
         provider: ROUTE,
-        id: MODEL,
-        name: 'WorkBuddy（Agent GUI）',
-        description: '交给桌面上的 WorkBuddy 干活，产物落文件系统',
+        id,
+        name: `${nameOf(id)}（Agent GUI）`,
+        description: `交给桌面上的 ${nameOf(id)} 干活，产物落文件系统`,
         inputModalities: ['text'],
-      }]
+      }))
     },
 
     async resolveModel(route, model) {
+      const id = pool[model] ? model : ids[0]
       return {
         provider: route || ROUTE,
-        id: model || MODEL,
-        name: 'WorkBuddy（Agent GUI）',
+        id,
+        name: `${nameOf(id)}（Agent GUI）`,
         inputModalities: ['text'],
         // GUI 不报窗口；给保守值，让上下文视图和压缩策略有据可依
         context: { contextWindow: 32_000 },
@@ -144,15 +181,17 @@ export function createGuiAdapter({ chat, sessions, log = () => {}, replyTimeoutM
       }
 
       try {
-        const res = await gate.run(() => run(options))
-        log(`[agent-gui] ${res.minutes ? res.minutes.toFixed(1) : '?'} 分钟，会话「${res.label || '?'}」`)
+        const target = targetOf(options)
+        const res = await gateFor(target).run(() => run(options))
+        log(`[agent-gui] ${nameOf(target)} ${res.minutes ? res.minutes.toFixed(1) : '?'} 分钟，会话「${res.label || '?'}」`)
         for (const c of textChunks(res.text)) yield c
       } catch (err) {
         // GUI 没起/没开调试口，是最高频的失败：给个能自解释的错误码
         const raw = err?.code
         const code = raw === 'NO_DRIVER' ? 'GUI_OFFLINE' : (raw || 'GUI_FAILED')
+        const target = targetOf(options)
         const message = code === 'GUI_OFFLINE'
-          ? '连不上 WorkBuddy：请用 --remote-debugging-port=9222 启动它，并保持窗口打开'
+          ? `连不上 ${nameOf(target)}：先运行 node bin/gui-launch.mjs --gui ${target}，并保持窗口打开`
           : (err?.message || String(err))
         log(`[agent-gui] 失败 ${code}：${message}`)
         yield chunk.fail(code, message)

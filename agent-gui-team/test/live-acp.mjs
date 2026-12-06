@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 
-const child = spawn(process.execPath, [path.resolve('bin/workbuddy-acp.mjs')], { stdio: ['pipe', 'pipe', 'pipe'] })
+const child = spawn(process.execPath, [path.resolve('bin/workbuddy-acp.mjs'), ...(process.env.ACP_ARGS ?? '').split(' ').filter(Boolean)], { stdio: ['pipe', 'pipe', 'pipe'] })
 child.stderr.setEncoding('utf8')
 child.stderr.on('data', d => process.stderr.write(`  [cli] ${d}`))
 
@@ -50,6 +50,7 @@ const sessionId = created.reply.result.sessionId
 console.log('会话：', sessionId)
 
 const asked = await request(3, 'session/prompt', { sessionId, prompt: [{ type: 'text', text: '只回一句话：ACP 通道已通。不要写文件，不要做别的事。' }] })
+if (asked.reply.error) console.log('错误：', JSON.stringify(asked.reply.error))
 const text = asked.notices.filter(m => m.method === 'session/update').map(m => m.params.update.content.text).join('')
 console.log('回复：', JSON.stringify(text))
 console.log('结束：', asked.reply.result.stopReason, '用时秒：', Math.round((Date.now() - t0) / 1000))
@@ -59,3 +60,5 @@ const pass = asked.reply.result.stopReason === 'end_turn' && text.trim().length 
 child.kill()
 console.log(pass ? '\n通过：ds-bot 那套说法，它能听懂。' : '\n未通过。')
 process.exit(pass ? 0 : 1)
+
+

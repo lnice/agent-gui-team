@@ -238,4 +238,64 @@ assert.equal(systemTextOf({ system: '丙' }), '丙')
 fs.writeFileSync(path.join(root, 'broken.json'), '{not json')
 assert.deepEqual(readMap(path.join(root, 'nowhere')), {})
 
-console.log('LLM 适配器：模型目录、chunk 协议、会话隔离、掉卡自愈、用途分流、错误折叠、并发串行、提示词与清洗——全通过。')
+// 13. 两份 GUI：模型目录各一条，会话映射各记各的，互不抢卡
+{
+  const root6 = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-llm6-'))
+  const sessions6 = createSessionMap(root6)
+  const a1 = fakeChat()
+  const a2 = fakeChat()
+  const adapter2 = createGuiAdapter({
+    chats: { workbuddy: a1, 'workbuddy-ai': a2 },
+    sessions: sessions6,
+  })
+
+  const list = await adapter2.listModels(ROUTE)
+  assert.deepEqual(list.map(m => m.id), ['workbuddy', 'workbuddy-ai'])
+  assert.match(list[1].name, /WorkBuddy AI/)
+
+  await collect(adapter2.stream(opts({ sessionId: 'botX', model: 'workbuddy' })))
+  await collect(adapter2.stream(opts({ sessionId: 'botX', model: 'workbuddy-ai' })))
+  assert.equal(a1.state.creates, 1, 'WorkBuddy 上给 botX 开一张卡')
+  assert.equal(a2.state.creates, 1, 'WorkBuddy AI 上也要独立开一张，不复用对方的')
+
+  // 各回各家
+  await collect(adapter2.stream(opts({ sessionId: 'botX', model: 'workbuddy' })))
+  assert.deepEqual(a1.state.opens.at(-1), '会话-1')
+  assert.deepEqual(a2.state.opens, [], '没跟 WorkBuddy AI 打过第二次交道')
+
+  const map6 = readMap(root6)
+  assert.equal(map6['workbuddy::botX'].label, '会话-1')
+  assert.equal(map6['workbuddy-ai::botX'].label, '会话-1')
+}
+
+// 14. 两份 GUI 可以同时干活（不同窗口），同一份仍然串行
+{
+  const slow = () => fakeChat({ delayMs: 40 })
+  const mk = (chat) => {
+    let inside = 0; let max = 0
+    return {
+      max: () => max,
+      chat: {
+        ...chat,
+        async ask(...args) {
+          inside += 1; max = Math.max(max, inside)
+          try { return await chat.ask(...args) } finally { inside -= 1 }
+        },
+      },
+    }
+  }
+  const g1 = mk(slow())
+  const g2 = mk(slow())
+  const adapter3 = createGuiAdapter({
+    chats: { workbuddy: g1.chat, 'workbuddy-ai': g2.chat },
+    sessions: createSessionMap(fs.mkdtempSync(path.join(os.tmpdir(), 'agt-llm7-'))),
+  })
+  await Promise.all([
+    collect(adapter3.stream(opts({ sessionId: 'p', model: 'workbuddy' }))),
+    collect(adapter3.stream(opts({ sessionId: 'q', model: 'workbuddy-ai' }))),
+  ])
+  assert.equal(g1.max(), 1)
+  assert.equal(g2.max(), 1)
+}
+
+console.log('LLM 适配器：模型目录、chunk 协议、会话隔离、掉卡自愈、用途分流、错误折叠、并发串行、提示词与清洗、多 GUI——全通过。')

@@ -325,3 +325,29 @@ Hy4 flash
 
 新增测试：`test/reply-extract-test.mjs`（取文本）、`test/match-card-test.mjs`（找会话卡）、
 `test/live-acp-long.mjs`（真机长提示词一轮）。
+
+## 两份 GUI：WorkBuddy + WorkBuddy AI（2026-12-06）
+
+本机装了两份同源产品，界面一模一样（选择器通用），区别只在安装目录和调试端口：
+
+| GUI | 安装目录 | 用户数据 | 调试口 | 模型 id / 通道 |
+| --- | --- | --- | --- | --- |
+| WorkBuddy | `C:\Program Files\WorkBuddy` | `~/.workbuddy` | 9222 | `workbuddy` / `ch-01` |
+| WorkBuddy AI | `C:\Program Files\WorkBuddyAI` | `~/.workbuddy-ai` | 9223 | `workbuddy-ai` / `ch-02` |
+
+清单写在 `src/drivers/targets.js`，加第三份只要在那张表里加一行。
+
+**启动**（Electron 只有冷启动才认调试开关，已经在跑的话要先退出再起，脚本会代劳）：
+
+```powershell
+node bin/gui-launch.mjs --gui workbuddy       # 9222
+node bin/gui-launch.mjs --gui workbuddy-ai    # 9223
+node bin/gui-launch.mjs --check --gui workbuddy-ai   # 只看有没有开
+```
+
+**在 ds-bot 里**：`node bin/install-dsbot-agent.mjs` 会把两份都登记进「本地 Agent › Agent GUI」
+（`--only workbuddy-ai` 只登记一份）。模型选择器里也会各出现一条：
+「WorkBuddy（Agent GUI）」和「WorkBuddy AI（Agent GUI）」。
+
+**上下文隔离**：同一个 Bot 在两份 GUI 里各有一张会话卡，映射键是 `guiId::sessionId`
+（`gui-sessions.json`），互不抢卡；写锁也按 GUI 分开，两个窗口可以同时干活。

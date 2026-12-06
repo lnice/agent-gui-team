@@ -1,46 +1,65 @@
 #!/usr/bin/env node
 /**
- * 把 WorkBuddy GUI 登记进 ds-bot 的「本地 Agent」列表。
+ * 把桌面上的 GUI 登记进 ds-bot 的「本地 Agent」列表。
  *
  * ds-bot 的自定义 Agent 就是它 state.localAgents.custom[] 里的一条：
  *   { id, name, command, args }
- * 它按 ACP 协议起这个命令，所以 command 指向 bin/workbuddy-gui.cmd。
+ * 它按 ACP 协议起这个命令，所以 command 指向 bin/workbuddy-gui.cmd，
+ * 用 args 里的 --gui 指定连哪一份 GUI。
+ *
+ * 支持两份（可单装其中任意一份）：
+ *   workbuddy       WorkBuddy      调试口 9222
+ *   workbuddy-ai    WorkBuddy AI   调试口 9223
  *
  * 为什么不能趁 DSH 开着改：ds-bot 在内存里持有整份 state，下一次保存会把
  * 我们这个改动整体覆盖掉，只剩一份"幽灵记录"。所以脚本会先确认 DSH 已经退出。
  *
- *   node bin/install-dsbot-agent.mjs            # 登记（要求 DSH 已退出）
- *   node bin/install-dsbot-agent.mjs --rename-group
- *                                              # 顺手把「自定义 Agent」这一组的
- *                                              # 标题改成「已接入 Agent GUI」
- *   node bin/install-dsbot-agent.mjs --remove   # 撤销登记
- *   node bin/install-dsbot-agent.mjs --print    # 只看会改什么，不落盘
+ *   node bin/install-dsbot-agent.mjs                 # 两份都登记
+ *   node bin/install-dsbot-agent.mjs --only workbuddy-ai
+ *   node bin/install-dsbot-agent.mjs --rename-group  # 顺手把「自定义 Agent」分组标题
+ *                                                    # 改成「已接入 Agent GUI」
+ *   node bin/install-dsbot-agent.mjs --remove        # 撤销登记（两份都撤）
+ *   node bin/install-dsbot-agent.mjs --print         # 只看会改什么，不落盘
  */
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { GUI_TARGETS } from '../src/drivers/targets.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '..')
 const COMMAND = path.join(repo, 'bin', 'workbuddy-gui.cmd')
-const NAME = 'WorkBuddy GUI'
 const GROUP_OLD = '"Custom agents": "自定义 Agent"'
 const GROUP_NEW = '"Custom agents": "已接入 Agent GUI"'
 
-const args = new Set(process.argv.slice(2))
-const wantRename = args.has('--rename-group')
-const wantRemove = args.has('--remove')
-const dryRun = args.has('--print')
+/** 要登记的条目：args 决定它连哪个 GUI */
+const ENTRIES = [
+  { gui: 'workbuddy', name: 'WorkBuddy GUI', args: [] },
+  { gui: 'workbuddy-ai', name: 'WorkBuddy AI GUI', args: ['--gui', 'workbuddy-ai'] },
+]
+
+const argv = process.argv.slice(2)
+const argOf = (name, fallback) => {
+  const i = argv.indexOf(`--${name}`)
+  return i >= 0 && argv[i + 1] ? argv[i + 1] : fallback
+}
+const wantRename = argv.includes('--rename-group')
+const wantRemove = argv.includes('--remove')
+const dryRun = argv.includes('--print')
+const only = argOf('only', 'all')
+const entries = only === 'all' ? ENTRIES : ENTRIES.filter(e => e.gui === only)
+
+const say = message => process.stdout.write(`${message}\n`)
+const die = message => { process.stderr.write(`${message}\n`); process.exit(1) }
+
+if (!entries.length) die(`--only 只能写 ${ENTRIES.map(e => e.gui).join(' / ')} 或 all`)
 
 const dshHome = process.env.DSH_HOME ?? path.join(os.homedir(), '.dsh')
 const statePath = path.join(dshHome, 'bot', 'state.json')
 const dsBotDir = path.join(dshHome, 'profiles', 'desktop', 'node_modules', 'ds-bot')
 const cliPath = path.join(dsBotDir, 'client.js')
-
-const say = message => process.stdout.write(`${message}\n`)
-const die = message => { process.stderr.write(`${message}\n`); process.exit(1) }
 
 if (!fs.existsSync(statePath)) die(`找不到 ${statePath}：ds-bot 还没在这台机器上跑过？`)
 
@@ -69,27 +88,39 @@ try { state = JSON.parse(raw) } catch { die(`${statePath} 不是合法 JSON，�
 state.localAgents ??= { custom: [], profiles: [], retiredProfiles: [], sessions: {}, windows: {} }
 state.localAgents.custom ??= []
 
-const at = state.localAgents.custom.findIndex(agent => agent?.command === COMMAND)
-let next = state.localAgents.custom
-
-if (wantRemove) {
-  if (at === -1) say('没登记过，不用删。')
-  else {
-    next = next.filter((_, i) => i !== at)
-    say(`删掉：${state.localAgents.custom[at].name}（${state.localAgents.custom[at].id}）`)
-  }
-} else if (at >= 0) {
-  // 只同步名字，id 保持不动（Bots 可能已经引用了它）
-  next = next.map((agent, i) => (i === at ? { ...agent, name: NAME, args: [] } : agent))
-  say(`已存在，更新为：${NAME}`)
-} else {
-  const entry = { id: `agent-workbuddy-${Date.now().toString(36)}`, name: NAME, command: COMMAND, args: [] }
-  next = [...next, entry]
-  say(`新增：${NAME}`)
-  say(`  命令：${COMMAND}`)
-  say(`  路由：local-acp:${entry.id}`)
+const sameEntry = (agent, entry) => {
+  if (agent?.command !== COMMAND) return false
+  const a = Array.isArray(agent.args) ? agent.args : []
+  return (a[a.indexOf('--gui') + 1] ?? 'workbuddy') === entry.gui
 }
-state.localAgents.custom = next
+
+let list = [...state.localAgents.custom]
+
+for (const entry of entries) {
+  const at = list.findIndex(agent => sameEntry(agent, entry))
+  if (wantRemove) {
+    if (at >= 0) {
+      say(`删掉：${list[at].name}（${list[at].id}）`)
+      list = list.filter((_, i) => i !== at)
+    } else {
+      say(`没登记过 ${entry.name}，不用删。`)
+    }
+    continue
+  }
+  if (at >= 0) {
+    // 只同步名字和参数，id 保持不动（Bot 可能已经引用了它）
+    list = list.map((agent, i) => (i === at ? { ...agent, name: entry.name, args: entry.args } : agent))
+    say(`已存在，更新为：${entry.name}　参数：${entry.args.join(' ') || '（空）'}`)
+  } else {
+    const id = `agent-${entry.gui === 'workbuddy' ? 'workbuddy' : entry.gui}-${Date.now().toString(36)}`
+    const record = { id, name: entry.name, command: COMMAND, args: entry.args }
+    list = [...list, record]
+    say(`新增：${entry.name}`)
+    say(`  命令：${COMMAND} ${entry.args.join(' ')}`.trimEnd())
+    say(`  路由：local-acp:${id}`)
+  }
+}
+state.localAgents.custom = list
 
 // ── 3. 可选：把这一组的标题改成「已接入 Agent GUI」──────────────
 let clientPatched = false
@@ -125,7 +156,10 @@ fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`)
 say(`\n已写入 ${statePath}`)
 say(`备份：${path.basename(backup)}`)
 if (clientPatched) say('提示：ds-bot 升级/重装会覆盖 client.js，那时需要重跑 --rename-group。')
+
 say('\n接下来：')
-say('1. 启动 WorkBuddy：& "C:\\Program Files\\WorkBuddy\\WorkBuddy.exe" --remote-debugging-port=9222')
-say('2. 启动 DeepSeek Harness')
-say('3. 创建 Bot › 运行方式选「本地 Agent」，列表里就有 WorkBuddy GUI')
+ENTRIES.filter(e => entries.some(x => x.gui === e.gui)).forEach((e) => {
+  if (!wantRemove) say(`· 启动 ${GUI_TARGETS[e.gui].name}：node bin/gui-launch.mjs --gui ${e.gui}`)
+})
+say('· 启动 DeepSeek Harness')
+say('· 创建 Bot › 运行方式选「本地 Agent」›「Agent GUI」，列表里能看到上面几项')

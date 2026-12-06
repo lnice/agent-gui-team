@@ -484,3 +484,55 @@ Hy4 flash
 
 验证：`test/reply-extract-test.mjs` 新增 4 个短答案用例；真机 `test/live-acp-short.mjs`：
 `"1"` / `"收到"` / `"2"` 三问全中。
+
+---
+
+## 11. 接入第二份 GUI：WorkBuddy AI（2026-12-06）
+
+### 11.1 事实
+
+`C:\Program Files\WorkBuddyAI` 是同一产品的另一份安装（同版本 5.12.3、同 Electron 37、
+同 `renderer/index.html`、页面 title 同样是 `WorkBuddy`），只是单独的用户数据目录
+`~/.workbuddy-ai/app`、独立的应用标识 `WorkBuddy.WorkBuddyAI`。
+
+所以**不需要第二套驱动**：同一套选择器（`.cb-agent-card` / `.cr-document` /
+`conversation-list-tab-button` / `contenteditable` / `button[aria-label="发送"]`）在它身上全部命中，
+差别只在调试端口。
+
+### 11.2 冷启动才认调试开关
+
+Electron 单实例：应用已经在跑时再双击，新参数被丢掉，只是把老窗口提到前面，端口永远不开
+（实测第一次带 `--remote-debugging-port=9223` 启动，端口没开；杀掉所有 `WorkBuddyAI-app`
+再冷启动，`/json/version` 立刻返回，页面 title `WorkBuddy`）。
+
+→ `bin/gui-launch.mjs`：`--gui <id>`，端口没开就先 `taskkill` 掉同名进程再冷启动，轮询到端口就绪；
+`--check` 只检查不启动。
+
+### 11.3 改了什么
+
+| 文件 | 改动 |
+| --- | --- |
+| `src/drivers/targets.js` | 新增：GUI 清单（id / 显示名 / 端口 / 页面匹配 / exe / 进程名） |
+| `bin/gui-launch.mjs` | 新增：带调试端口冷启动某一份 GUI |
+| `src/llm/adapter.js` | 支持多 GUI：一份 GUI 一个模型 id、一个串行闸门；会话键 `guiId::sessionId` |
+| `llm.js` | 按 config `targets` 建多个 `createChatGui`，模型选择器各一条 |
+| `src/drivers/index.js` | 通道 `gui` 名可以是任意 target id（ch-02 → workbuddy-ai） |
+| `bin/workbuddy-acp.mjs` | 新增 `--gui`，两份各自一条「本地 Agent」登记 |
+| `bin/install-dsbot-agent.mjs` | 默认登记两条，`--only` 可只装一份 |
+| `cordis.patch.yml` | `targets: [workbuddy, workbuddy-ai]`；team.channels 增加 `ch-02` |
+
+### 11.4 语义
+
+- **模型 id = GUI id**：给 Bot 选「WorkBuddy AI（Agent GUI）」，它就只跟 9223 那个窗口打交道。
+- **上下文按 GUI 分开**：同一个 Bot 在 A 里说过的话，B 里不知道（键带 GUI 前缀）；
+  老映射没带前缀的，只有默认那份 GUI 会沿用，不会让两个 Bot 抢同一张卡。
+- **并发**：写锁按 GUI 分；两个窗口可以同时干活，同一个窗口仍然串行。
+
+### 11.5 验证（真机）
+
+- `node bin/gui-launch.mjs --gui workbuddy-ai` → 9223 就绪；`--check --gui workbuddy` → 明确报"没开"。
+- `ACP_ARGS='--gui workbuddy-ai' node test/live-acp.mjs` → 握手、新建会话、一问一答
+  `"ACP 通道已通。"`、`end_turn`。
+- `CHAT_PORT=9223 node test/live-two-bots.mjs` → A 记青柠、B 回答"不知道"，两张卡标题各自落盘。
+- 离线：`llm-adapter-test`（多 GUI 模型目录/会话分家/并行）、`llm-entry-test`（配置行 + 两条通道）、
+  `config-schema-test` 全通过。

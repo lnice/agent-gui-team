@@ -21,9 +21,9 @@ assert.equal(cfg.identity.get(), '文档执行员')
 assert.ok(cfg.prompt.get().includes('不是陪聊'))
 assert.equal(cfg.reviewIdentity.get(), '文档验收员')
 assert.ok(cfg.reviewPrompt.get().includes('不动手改文件'))
-// 通道仍按原样读出来
-assert.equal(cfg.team.channels.length, 1)
-assert.equal(cfg.team.channels[0].gui, 'workbuddy')
+// 通道仍按原样读出来（两份 GUI 各一条）
+assert.equal(cfg.team.channels.length, 2)
+assert.deepEqual(cfg.team.channels.map(c => c.gui), ['workbuddy', 'workbuddy-ai'])
 assert.deepEqual([...cfg.team.channels[0].formats].slice(0, 2), ['md', 'txt'])
 
 // 2. 空配置也能起来（四个字段落到空串，take 默认值）

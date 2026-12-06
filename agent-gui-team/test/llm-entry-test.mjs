@@ -80,11 +80,31 @@ assert.ok(row, 'cordis.patch.yml 应包含 agent-gui-llm 行')
 assert.equal(row.name, 'agent-gui-team/llm')
 assert.deepEqual(row.inject, ['llm'])
 assert.equal(row.config.port, 9222)
+assert.deepEqual(row.config.targets, ['workbuddy', 'workbuddy-ai'], '两份 GUI 都要挂上')
 assert.equal(typeof row.config.maxTaskMinutes, 'number')
 
 // 插件本体那一行没被破坏
 const mainRow = rows.find(r => r.id === 'agent-gui-team')
 assert.ok(mainRow, '原来那行还在')
 assert.deepEqual(mainRow.inject, ['tools'])
+// 通道：两份 GUI 各一条
+const chans = mainRow.config.team.channels
+assert.deepEqual(chans.map(c => c.gui), ['workbuddy', 'workbuddy-ai'])
+
+// ── 多 GUI：两份都挂时，模型目录各一条 ──────────────────────────
+{
+  const two = []
+  const ctx2 = {
+    llm: { ...llm, registerAdapter: (routes, adapter) => { two.push(adapter); return () => {} } },
+    effect(fn) { const b = fn(); if (typeof b === 'function') disposers.push(b); return b },
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+  }
+  entry.apply(ctx2, { targets: ['workbuddy', 'workbuddy-ai'], maxTaskMinutes: 1 })
+  const models2 = await two[0].listModels('agent-gui')
+  assert.deepEqual(models2.map(m => m.id), ['workbuddy', 'workbuddy-ai'])
+  assert.match(models2[1].name, /WorkBuddy AI/)
+  const resolved = await two[0].resolveModel('agent-gui', 'workbuddy-ai')
+  assert.equal(resolved.id, 'workbuddy-ai')
+}
 
 console.log('LLM 入口：导出、注入、路由注册、注册期元数据校验、卸载释放、patch 配置行——全通过。')
