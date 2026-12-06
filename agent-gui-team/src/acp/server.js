@@ -50,7 +50,7 @@ export function promptTextOf(prompt) {
  *   不上报的话，ds-bot 的 Bot 详情里"模型"只有一项「CLI 默认」——因为 ACP 侧没声明过别的。
  * @param {Function} [deps.readCurrentModel] 读 GUI 当前模型（可选，读不到就用 models[0]）
  */
-export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy GUI', models = [], readCurrentModel }) {
+export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy', models = [], readCurrentModel }) {
   const send = message => write(message)
   const reply = (id, result) => send({ jsonrpc: '2.0', id, result })
   const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } })

@@ -253,7 +253,7 @@ bin/workbuddy-gui.cmd        ← ds-bot 要的"命令"
 
 | 字段 | 值 |
 | --- | --- |
-| 名称 | `WorkBuddy GUI` |
+| 名称 | `WorkBuddy`（就是 GUI 的名字，不带 "GUI" 后缀） |
 | 命令 | `C:\Enter\dsh-plugins\agent-gui-team\bin\workbuddy-gui.cmd` |
 | 参数 | 留空 |
 
@@ -291,7 +291,7 @@ node bin/patch-dsbot-ui.mjs --print    # 只看会改什么
 
 ```
 本地 Agent        ← Claude Code / Codex CLI …
-Agent GUI         ← WorkBuddy GUI
+Agent GUI         ← WorkBuddy / WorkBuddy AI / Trae CN
 ```
 
 没有 GUI 项时完全走原逻辑，界面一个字都不变；只有 GUI 项时也不会出现"没有找到 Agent CLI"的空态。
@@ -505,4 +505,5 @@ node test\acp-test.mjs                     # 含模型协商用例
 node test\live-acp-models.mjs             # 真 CLI：session/new 报几条、set_model 收不收
 node test\live-dsbot-parse.mjs workbuddy  # 用 ds-bot 自己的 modelsFromProbe 解析，确认条目形状
 ```
+
 

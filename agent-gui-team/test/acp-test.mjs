@@ -86,7 +86,7 @@ function harness(deps = {}) {
   assert.equal(res.result.protocolVersion, 1)
   assert.equal(res.result.agentCapabilities.promptCapabilities.image, false)
   assert.equal(res.result.agentCapabilities.mcpCapabilities.http, false)
-  assert.equal(res.result.agentInfo.name, 'WorkBuddy GUI')
+  assert.equal(res.result.agentInfo.name, 'WorkBuddy')
 }
 
 // 2. session/new → prompt：流式 update + stopReason
@@ -212,7 +212,7 @@ function harness(deps = {}) {
   await new Promise(r => setTimeout(r, 60))
   const lines = got.join('').trim().split('\n').map(l => JSON.parse(l))
   assert.equal(lines.length, 2)
-  assert.equal(lines[0].result.agentInfo.name, 'WorkBuddy GUI')
+  assert.equal(lines[0].result.agentInfo.name, 'WorkBuddy')
 }
 
 // 9. 纯函数
@@ -269,3 +269,4 @@ assert.equal(promptTextOf([{ type: 'text', text: '甲' }, { type: 'image', data:
 }
 
 console.log('ACP 服务端：握手、会话新建/恢复、流式回字、多会话隔离、取消、未知方法、stdio 切包、错误外传、模型协商——全通过。')
+

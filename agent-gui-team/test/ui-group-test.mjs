@@ -38,7 +38,7 @@ const Groups = new Function('import_react33', 'CliList_Vanilla', `${source}; ret
 
 const agents = [
   { route: 'local-claude-code', name: 'Claude Code' },
-  { route: 'local-acp:agent-workbuddy-abc', name: 'WorkBuddy GUI' },
+  { route: 'local-acp:agent-workbuddy-abc', name: 'WorkBuddy' },
   { route: 'local-codex-cli', name: 'Codex CLI' },
 ]
 const headingsOf = tree => (tree.children ?? [])
@@ -54,7 +54,7 @@ const listsOf = tree => (tree.children ?? []).filter(child => child && child.typ
   const lists = listsOf(tree)
   assert.equal(lists.length, 2)
   assert.deepEqual(lists[0].props.agents.map(a => a.name), ['Claude Code', 'Codex CLI'])
-  assert.deepEqual(lists[1].props.agents.map(a => a.name), ['WorkBuddy GUI'])
+  assert.deepEqual(lists[1].props.agents.map(a => a.name), ['WorkBuddy'])
 }
 
 // 2. 没有 GUI 项：原样交给原实现（界面不变）
@@ -91,3 +91,4 @@ const listsOf = tree => (tree.children ?? []).filter(child => child && child.typ
 }
 
 console.log('UI 分组：CLI 与 GUI 分两组、无 GUI 时退回原样、只剩 GUI 时无空态、选中与回调透传、按路由兜底——全通过。')
+

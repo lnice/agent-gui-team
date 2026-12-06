@@ -34,10 +34,10 @@ const COMMAND = path.join(repo, 'bin', 'workbuddy-gui.cmd')
 const GROUP_OLD = '"Custom agents": "自定义 Agent"'
 const GROUP_NEW = '"Custom agents": "已接入 Agent GUI"'
 
-/** 要登记的条目：args 决定它连哪个 GUI */
+/** 要登记的条目：args 决定它连哪个 GUI。名字就是 GUI 的名字，不要带"GUI"后缀 */
 const ENTRIES = [
-  { gui: 'workbuddy', name: 'WorkBuddy GUI', args: [] },
-  { gui: 'workbuddy-ai', name: 'WorkBuddy AI GUI', args: ['--gui', 'workbuddy-ai'] },
+  { gui: 'workbuddy', name: 'WorkBuddy', args: [] },
+  { gui: 'workbuddy-ai', name: 'WorkBuddy AI', args: ['--gui', 'workbuddy-ai'] },
   { gui: 'trae', name: 'Trae CN', args: ['--gui', 'trae'] },
 ]
 
