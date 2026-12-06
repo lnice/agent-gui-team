@@ -18,8 +18,13 @@ export function readMap(root) {
     const out = {}
     for (const [k, v] of Object.entries(raw)) {
       if (typeof k === 'string' && k && v && typeof v === 'object' && typeof v.label === 'string') {
-        // cwd 一起存：ds-bot 恢复会话时不一定再带一次，丢了就只能猜
-        out[k] = { label: v.label, cwd: typeof v.cwd === 'string' && v.cwd ? v.cwd : '', at: Number(v.at) || 0 }
+        // cwd / bot 一起存：ds-bot 恢复会话时不一定再带一次，丢了就只能猜
+        out[k] = {
+          label: v.label,
+          cwd: typeof v.cwd === 'string' && v.cwd ? v.cwd : '',
+          bot: typeof v.bot === 'string' && v.bot ? v.bot : '',
+          at: Number(v.at) || 0,
+        }
       }
     }
     return out
@@ -40,12 +45,14 @@ export function createSessionMap(root) {
   const load = () => (cache ??= readMap(root))
   return {
     get: sessionId => (sessionId ? load()[sessionId] : undefined),
-    set(sessionId, label, cwd) {
+    set(sessionId, label, cwd, bot) {
       if (!sessionId || !label) return
       const map = load()
-      // cwd 传空时保留上一次记下的，别被一次"没带参数的恢复"抹掉
-      const keep = typeof cwd === 'string' && cwd ? cwd : (map[sessionId]?.cwd ?? '')
-      map[sessionId] = { label, cwd: keep, at: Date.now() }
+      const before = map[sessionId]
+      // cwd / bot 传空时保留上一次记下的，别被一次"没带参数的恢复"抹掉
+      const keepCwd = typeof cwd === 'string' && cwd ? cwd : (before?.cwd ?? '')
+      const keepBot = typeof bot === 'string' && bot ? bot : (before?.bot ?? '')
+      map[sessionId] = { label, cwd: keepCwd, bot: keepBot, at: Date.now() }
       writeMap(root, map)
       cache = map
     },

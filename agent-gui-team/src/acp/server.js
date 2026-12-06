@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createBotFolders } from './bot-folders.js'
 
 const VERSION = '0.1.0'
 
@@ -53,8 +54,11 @@ export function promptTextOf(prompt) {
  *   不上报的话，ds-bot 的 Bot 详情里"模型"只有一项「CLI 默认」——因为 ACP 侧没声明过别的。
  * @param {Function} [deps.readCurrentModel] 读 GUI 当前模型（可选，读不到就用 models[0]）
  */
-export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy', models = [], readCurrentModel }) {
+export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy', models = [], readCurrentModel, botFolders }) {
   const send = message => write(message)
+  // Bot 的「工作文件夹」只有 DS Bot 自己知道，且它不会随会话搬：换完目录，老会话的
+  // cwd 还是旧的。所以每轮拿会话里认出的 Bot 名去它的状态文件对一次。
+  const folders = botFolders ?? createBotFolders()
 
   // 排查用：ds-bot 每个会话报上来的 cwd 记一行（协议里没有其它地方能看）
   const cwdTrace = (kind, acpId, got, used) => {
@@ -74,6 +78,17 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     const next = gate.then(fn, fn)
     gate = next.catch(() => {})
     return next
+  }
+
+  /** 从 ds-bot 的文本里认出 Bot 名（认不出就空串，沿用 ACP 给的 cwd） */
+  const botNameOf = text => {
+    const source = String(text ?? '')
+    // 系统提示的身份段：# Your identity / You are <名字>, a Bot on the user's team in DS Bot.
+    const who = /You are (.+?), a Bot on the user's team in DS Bot\./.exec(source)
+    if (who) return who[1].trim()
+    // 记忆审阅那类轮次只写一行：The Bot: <名字>[, <角色>].
+    const line = /^The Bot: (.+?)(?:,|\.)\s*$/m.exec(source)
+    return line ? line[1].trim() : ''
   }
 
   /** 确保这个 ACP 会话有对应的 GUI 会话卡 */
@@ -97,8 +112,21 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       if (!ok) log(`切不到「${wantName}」，按 GUI 当前模型继续`)
     }
 
-    await ensureConversation(acpId, entry.cwd)
-    // ACP 没有独立的 system 通道：ds-bot 会把团队指令、Bot 身份和本轮消息一起
+    // 先认人：DS Bot 每轮的身份段写着「You are <名字>, a Bot on the user's team in DS Bot.」。
+    // 认出来之后，拿它当前的工作文件夹校正 cwd —— 用户在设置里换过目录时，会话头还是
+    // 旧的，这里跟上来，并让下一条消息重新带一次「工作目录」约束。
+    if (!entry.botName) entry.botName = botNameOf(text) || sessions.get(acpId)?.bot || ''
+    const wanted = entry.botName ? folders.folderOf(entry.botName) : undefined
+    if (wanted && wanted.toLowerCase() !== String(entry.cwd ?? '').toLowerCase()) {
+      log(`Bot「${entry.botName}」的工作文件夹是 ${wanted}（会话原为 ${entry.cwd ?? '未定'}），这一轮起按新目录`)
+      entry.cwd = wanted
+      entry.scoped = false
+    }
+    // 认出来的 Bot 跟这张 GUI 会话卡一起存下来，ACP 重启后不必再认一次
+    const kept = sessions.get(acpId)
+    if (entry.botName && kept?.label && kept.bot !== entry.botName) sessions.set(acpId, kept.label, entry.cwd, entry.botName)
+
+    await ensureConversation(acpId, entry.cwd)    // ACP 没有独立的 system 通道：ds-bot 会把团队指令、Bot 身份和本轮消息一起
     // 拼进这次 prompt 的文字里，所以这里原样交给 GUI，不再套我们自己的抬头。
     // GUI 不吃 system 通道：这条会话的第一条消息先带上「工作目录 + 权限」约束，
     // 之后不再重复（换模式会重启 ACP 会话，新会话会重新带一次）。
@@ -129,7 +157,7 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     }
 
     // 先告诉它这张卡现在叫什么，再流式吐字
-    if (res.conversationLabel) sessions.set(acpId, res.conversationLabel, live.get(acpId)?.cwd)
+    if (res.conversationLabel) sessions.set(acpId, res.conversationLabel, live.get(acpId)?.cwd, live.get(acpId)?.botName)
     for (const piece of chunkText(res.text)) {
       if (signal?.aborted) break
       notify('session/update', {
@@ -204,7 +232,7 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
 
     async 'session/new'(params) {
       const acpId = `gui-${randomUUID()}`
-      live.set(acpId, { label: '', cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '', modeId: DEFAULT_MODE, scoped: false })
+      live.set(acpId, { label: '', cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '', modeId: DEFAULT_MODE, scoped: false, botName: '' })
       cwdTrace('new', acpId, params?.cwd, params?.cwd ?? defaultCwd)
       log(`新会话 ${acpId}（cwd=${params?.cwd ?? defaultCwd}）`)
       return { sessionId: acpId, modes: modesPayload(DEFAULT_MODE), models: modelPayload(await currentModelIdSafe()) }
@@ -218,7 +246,7 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       // ds-bot 恢复会话时可能不再带 cwd：先用手上记下的，再退回默认，不能一恢复就把
       // 工作目录重置成 ACP 进程自己的目录（那样 Bot 会一直报旧路径）。
       const cwd = params?.cwd || known.cwd || defaultCwd
-      live.set(acpId, { label: known.label, cwd, controller: null, modelId: '', modeId: DEFAULT_MODE, scoped: false })
+      live.set(acpId, { label: known.label, cwd, controller: null, modelId: '', modeId: DEFAULT_MODE, scoped: false, botName: known.bot ?? '' })
       cwdTrace('load', acpId, params?.cwd, cwd)
       log(`恢复会话 ${acpId} → 「${known.label}」（cwd=${cwd}${params?.cwd ? '' : '，恢复未带 cwd'}）`)
       return { modes: modesPayload(DEFAULT_MODE), models: modelPayload(await currentModelIdSafe()) }
