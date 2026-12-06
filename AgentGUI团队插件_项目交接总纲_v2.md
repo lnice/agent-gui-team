@@ -362,3 +362,59 @@ ds-bot 把团队指令 + Bot 身份 + 本轮消息拼进第一次 prompt，这�
   而登录后左下既没有「登录」按钮也没有「打开用户菜单」，被当成未登录 → 改成读桌面接口。
 - 状态口 `45231/status` 现在回 `qoder: {ok:true, signedIn:true, account:'凌凌凌宝强', plan:'Pro Trial'}`。
   界面补丁 E 按 `signedIn` 判文案，未登录才显示「未登录」，连不上显示「未连接」。
+
+### 3.13 第五～八份 GUI：TRAE 国际版 / ZCode / 妙手 / StepCode（2026-12-06）
+
+| GUI | 主 exe | 调试口 | 模型 id | 驱动 | 真机状态 |
+| --- | --- | --- | --- | --- | --- |
+| TRAE（国际版） | `%LOCALAPPDATA%\Programs\Trae\Trae.exe` | 9226 | `trae-intl` | `trae-chat.js` + `TRAE_SOLO_SELECTORS` | 已接、**账号受限** |
+| ZCode | `C:\Program Files\ZCode\ZCode.exe` | 9227 | `zcode` | `zcode-chat.js` | 已接、**无可用模型** |
+| 妙手 | `%LOCALAPPDATA%\妙手\妙手.exe` | 9228 | `miaoshou` | `miaoshou-chat.js` | **跑通** |
+| StepCode | `C:\Program Files\StepCode\StepCode.exe` | 9229 | `stepcode` | `stepcode-chat.js` | **跑通** |
+
+**TRAE 国际版（9226）**：和 Trae CN 同源（VS Code 内核），但主界面是 **Solo 页**，
+同端口还有个 `floatingButton.html` 的悬浮球页 —— `match` 必须收紧到
+`['solo/solo','workbench.html']`，否则连到悬浮球，全部读空。
+Solo 页 `.taskItem/.taskText/.turn/.chat-input-v2-input-box-editable/.chat-input-v2-send-button`
+与 CN 版一致，**只有回答位置不同**：不在 `[data-toolcall-type="finish"]` 卡里，而在
+`.turn__agent-message`（`.turn__agent-row--response`）。所以驱动没另写，只加了
+`TRAE_SOLO_SELECTORS = { ...TRAE_SELECTORS, answer: '.turn__agent-message' }`，
+由 `targets.js` 的 `driverOptions: { sel: 'solo' }` 交给 factory 换选择器。
+运行态判据加了 `button[aria-label*="停止"|"中断"]`。
+**死卡**：这个账号一发就问什么都回「该设备绑定的账户数量已达上限。」，底部显示 `anil ling · Free`，
+换模型无效（Seed-2.1-Turbo / 内置模型都一样）。要能真答，得去官网解绑设备。
+
+**ZCode（9227）**：`@zcode/desktop`，页面 `file:///C:/Program%20Files/ZCode/resources/app.asar/out/renderer/index.html`，
+启动约 12 秒后才出 UI（早探是白底 Z 字 splash）。
+输入区是 contenteditable（纯 Tailwind 类名，没有稳定 class，按"视口里最宽最靠下"取），
+发送 `button[aria-label="发送"]`（空了 disabled），新建 `button[aria-label="新建任务"]`，
+模型入口只有 `管理模型`（没有快速切换），账号是左下角 `aria-label=wybemets` 的按钮。
+**死卡**：界面常驻提示「当前没有可用模型。请开通编程套餐或配置自定义模型。」，
+`ask()` 检测到该提示直接抛 `NO_MODEL`，不干等。要能答，得开通套餐或配自定义模型。
+
+**妙手（9228）**：`catpaw-moon`，页面 `file:///C:/Users/99342/AppData/Local/妙手/resources/app.asar/dist/index.html`，
+启动约 10–20 秒出 UI。
+- 输入 `DIV.catpaw-editor__content.mc-input`（Lexical）——**页面里有两个同名节点，必须取"在视口里"那个**
+  （另一个 y≈-2272，是离屏缓存）。
+- 发送 `button[aria-label="发送"]`，空时变 `aria-label="请输入内容后再发送"` 且 disabled；运行中变 `button[aria-label="停止"]`。
+- 消息 `.catpaw-chatview-message`，正文 `.catpaw-ui-markdown`；任务行 `.session-list-row`；
+  新任务 = 文本严格等于「新任务」的 `button`。
+- 模型按钮没有 aria-label，文案就是模型名，位于底部输入区右侧（`y > innerHeight-120`）。
+- 登录：左下角（`x<280, y>innerHeight-120`）那一片叶子文本，取最长的那个（会混进头像首字母，如 `l`）。
+- 真机：投「只回复四个字：妙手通道已通」→ 轮询到 `msgCount` 增加、`停止` 消失，末条正文为「妙手通道已通」。
+
+**StepCode（9229）**：Electron 壳 + 内嵌 web host，页面是 `data:text/html` 的 SPA，标题「Step Code」。
+- 输入 `DIV.prompt-editor`（contenteditable）；发送 `button.send-button[aria-label="发送"]`；运行中 `button[aria-label="停止"]`。
+- 每轮一个 `.conversation-turn`，里面 `article.message.user` / `article.message.assistant`，正文 `.message-body`。
+- 会话行 `.project-sessions .session-title-wrap`（标题 `.session-title`）；新任务 `button[aria-label="新建任务"]`。
+- 模型 `button.model-control[aria-label="模型与思考强度"]`，文案形如「step-5 中」（后面那半是思考强度）。
+- 登录 `button.au-trigger[aria-label="账号：已登录"]` —— 直接读 aria-label 就行。
+- 真机：投「只回复四个字：驱动已接」→ 回「驱动已接」。
+
+**统一接线（本轮一起改的）**：
+- `cordis.patch.yml` 的 `targets` 补成八条；`model-catalog.js` 的 `FALLBACK_MODELS` 补 `trae-intl / zcode / miaoshou / stepcode`。
+- `chat-factory.js` 注册 `zcode-chat`、`stepcode-chat`，并把 `driverOptions.sel` 翻成选择器覆盖。
+- `install-dsbot-agent.mjs` 的 `ENTRIES` 补四条（名字不带 GUI 后缀：TRAE / ZCode / 妙手 / StepCode）。
+- `patch-dsbot-ui.mjs` 新增**补丁 F**：把「Agent GUI」归组正则从 `/workbuddy|agent gui|trae|qoder/i`
+  放宽到含 `zcode|妙手|stepcode`，route 侧含 `agent-*` 六种，并给登录状态补上对应的猜 GUI 分支。
+

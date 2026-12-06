@@ -236,6 +236,24 @@ function stageD(text) {
 }
 
 /**
+ * 补丁 F：把 TRAE 国际版 / ZCode / 妙手 / StepCode 也归进「Agent GUI」两组
+ * 做法与 D 一致：只放宽已有正则 + 补 route 猜 GUI 的分支，已打过就跳过。
+ */
+function stageF(text) {
+  const OLD_NAME = '/workbuddy|agent gui|trae|qoder/i'
+  const NEW_NAME = '/workbuddy|agent gui|trae|qoder|zcode|妙手|stepcode/i'
+  const OLD_ROUTE = '/agent-workbuddy|agent-trae|agent-qoder/'
+  const NEW_ROUTE = '/agent-workbuddy|agent-trae|agent-qoder|agent-zcode|agent-miaoshou|agent-stepcode|agent-trae-intl/'
+  const OLD_GUESS = 'probe.indexOf("trae") >= 0 ? "trae" : probe.indexOf("qoder") >= 0 ? "qoder" : ""'
+  const NEW_GUESS = 'probe.indexOf("trae-intl") >= 0 ? "trae-intl" : probe.indexOf("trae") >= 0 ? "trae" : probe.indexOf("qoder") >= 0 ? "qoder" : probe.indexOf("zcode") >= 0 ? "zcode" : probe.indexOf("miaoshou") >= 0 ? "miaoshou" : probe.indexOf("stepcode") >= 0 ? "stepcode" : ""'
+  const before = text
+  let next = text.split(OLD_NAME).join(NEW_NAME).split(OLD_ROUTE).join(NEW_ROUTE)
+  if (next.includes(OLD_GUESS)) next = next.split(OLD_GUESS).join(NEW_GUESS)
+  if (next === before) return { text, applied: false, note: '已含新四份 GUI' }
+  return { text: next, applied: true }
+}
+
+/**
  * 补丁 E：登录状态文案按 signedIn 判定
  * 补丁 C 只看了 ok（连得上 GUI），Qoder 未登录但连得上，会误显示「已登录」。
  */
@@ -253,16 +271,18 @@ if (dryRun) {
   const c = stageC(b.text)
   const d = stageD(c.text)
   const e = stageE(d.text)
+  const f = stageF(e.text)
   process.stdout.write(`补丁 A（本地 Agent 分组）：${a.error ?? (a.applied ? '会改' : a.note)}\n`)
   process.stdout.write(`补丁 B（倍率上色，免费绿字）：${b.error ?? (b.applied ? '会改' : b.note)}\n`)
   process.stdout.write(`补丁 C（登录状态代替命令行路径）：${c.error ?? (c.applied ? '会改' : c.note)}\n`)
   process.stdout.write(`补丁 D（把 Qoder 也归进 Agent GUI）：${d.error ?? (d.applied ? '会改' : d.note)}\n`)
   process.stdout.write(`补丁 E（未登录显示「未登录」）：${e.error ?? (e.applied ? '会改' : e.note)}\n`)
+  process.stdout.write(`补丁 F（新四份 GUI 归组）：${f.error ?? (f.applied ? '会改' : f.note)}\n`)
   process.exit(a.error || b.error || c.error ? 1 : 0)
 }
 
 let text = original
-for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE]]) {
+for (const [name, fn] of [['A（本地 Agent 分组）', stageA], ['B（倍率上色）', stageB], ['C（登录状态）', stageC], ['D（Qoder 归组）', stageD], ['E（登录文案）', stageE], ['F（新四份 GUI 归组）', stageF]]) {
   const res = fn(text)
   if (res.error) {
     process.stderr.write(`${name} 没打上：${res.error}。ds-bot 版本可能变了，先别改。\n`)

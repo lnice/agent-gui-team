@@ -636,3 +636,48 @@ Chrome 142）是 VS Code 系的 AI IDE，页面 title 是 `TRAE CN - Agent`，�
 `state.json` 的 `localAgents.custom` 现在是三条（WorkBuddy GUI / WorkBuddy AI GUI / Trae CN），
 DSH 未退出时拒绝写入，所以顺序是：退出 DSH → `node bin/install-dsbot-agent.mjs` → 启动 DSH。
 `targets` 里新增的 `trae` 也要重启 DSH 才会出现在模型选择器里。
+
+## 13. 全机盘点与本轮新增四份 GUI（2026-12-06）
+
+### 13.1 本机哪些 GUI 能接（逐份冷启动带 `--remote-debugging-port` 实测）
+
+**已接入并真机跑通（8 份）**
+
+| GUI | 端口 | 模型 id | 真机 |
+| --- | --- | --- | --- |
+| WorkBuddy | 9222 | `workbuddy` | 跑通 |
+| WorkBuddy AI | 9223 | `workbuddy-ai` | 跑通 |
+| Trae CN | 9224 | `trae` | 跑通 |
+| Qoder CN | 9225 | `qoder` | 跑通 |
+| TRAE 国际版 | 9226 | `trae-intl` | 已接入，账号受限（回复「该设备绑定的账户数量已达上限」） |
+| ZCode | 9227 | `zcode` | 已接入，账号无可用模型，且会掉到登录页 |
+| 妙手 | 9228 | `miaoshou` | 跑通（ACP 端到端回「团队已就绪」） |
+| StepCode | 9229 | `stepcode` | 跑通（ACP 端到端回「团队已就绪」） |
+
+**还能接、本轮没接**：CodeBuddy CN / CodeBuddy 国际（VS Code 内核）、Antigravity（主页面 `https://127.0.0.1:61081/`）、
+Croli（停在 `croli-app://app/login` 登录页）、quickwork（AWS Quick）。
+
+**接不了**：TeleAgent —— 打包版启动代码主动删掉 `--remote-debugging-port`/`inspect` 开关，
+还有每 5 秒查 `node:inspector` 的反调试（触发即 exit），UIA 只可读不可写；Grok Build（Cursor 内核）14 秒内端口起不来。
+
+**不建议接**：Copilot（WebView2 套壳，无独立 CDP）、千问、豆包、商汤小浣熊、OKZ、Ollama、Magpie。
+
+### 13.2 新增四份的驱动要点
+
+- **TRAE 国际版**：复用 `trae-chat.js`，只换选择器（`TRAE_SOLO_SELECTORS.answer = '.turn__agent-message'`），
+  `match` 收紧到 `['solo/solo','workbench.html']`（同端口有 `floatingButton.html` 悬浮球页）。
+- **ZCode**：`zcode-chat.js`。发送 `button[aria-label="发送"]`、新建 `button[aria-label="新建任务"]`、
+  账号读左下角按钮 aria；检测到「当前没有可用模型」直接抛 `NO_MODEL`，检测到登录页文案判未登录。
+- **妙手**：`miaoshou-chat.js`。两个同名 `.catpaw-editor__content` 取视口内那个；发送键按 aria 切换
+  「发送 → 请输入内容后再发送 → 停止」；账号取左下角最长叶子文本。
+- **StepCode**：`stepcode-chat.js`。`.prompt-editor` 输入、`button.send-button` 发送、
+  `.conversation-turn` 计数、`article.message.assistant .message-body` 取答、`button.au-trigger` 读「账号：已登录」。
+
+### 13.3 接线与验证
+
+- `cordis.patch.yml` targets 八条；`model-catalog.js` 兜底清单补四份；`chat-factory.js` 注册 `zcode-chat`/`stepcode-chat`
+  并支持 `driverOptions.sel`；`install-dsbot-agent.mjs` ENTRIES 八条；`patch-dsbot-ui.mjs` 新增补丁 F 放宽归组正则。
+- 单测：`node test/four-gui-test.mjs` → 10 组断言全通过。
+- ACP 握手：四份都能 `initialize` + `session/new`（TRAE 26 个模型 / 妙手 15 个 / StepCode 1 个 / ZCode 0 个）。
+- ACP 端到端：妙手、StepCode 各回一句「团队已就绪」。
+- 状态口 `45231/status` 八条都在，ZCode 掉登录页时正确显示「未登录」。

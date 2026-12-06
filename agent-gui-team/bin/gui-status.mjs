@@ -30,9 +30,11 @@ for (const id of ids) {
 
 const snapshot = await collectStatus(chats)
 for (const [id, st] of Object.entries(snapshot.targets)) {
-  const line = st.ok
-    ? `已登录${st.account ? ` · ${st.account}` : ''}${st.plan ? ` · ${st.plan}` : ''}`
-    : `未登录 / 读不到${st.error ? `（${st.error}）` : ''}`
+  const line = !st.ok
+    ? `未连接${st.error ? `（${st.error}）` : ''}`
+    : st.signedIn
+      ? `已登录${st.account ? ` · ${st.account}` : ''}${st.plan ? ` · ${st.plan}` : ''}`
+      : '未登录'
   process.stdout.write(`${st.gui.padEnd(14, ' ')} ${line}\n`)
 }
 

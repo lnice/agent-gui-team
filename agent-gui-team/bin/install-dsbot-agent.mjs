@@ -40,6 +40,10 @@ const ENTRIES = [
   { gui: 'workbuddy-ai', name: 'WorkBuddy AI', args: ['--gui', 'workbuddy-ai'] },
   { gui: 'trae', name: 'Trae CN', args: ['--gui', 'trae'] },
   { gui: 'qoder', name: 'Qoder CN', args: ['--gui', 'qoder'] },
+  { gui: 'trae-intl', name: 'TRAE', args: ['--gui', 'trae-intl'] },
+  { gui: 'zcode', name: 'ZCode', args: ['--gui', 'zcode'] },
+  { gui: 'miaoshou', name: '妙手', args: ['--gui', 'miaoshou'] },
+  { gui: 'stepcode', name: 'StepCode', args: ['--gui', 'stepcode'] },
 ]
 
 const argv = process.argv.slice(2)

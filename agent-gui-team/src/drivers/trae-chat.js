@@ -37,10 +37,23 @@ export const TRAE_SELECTORS = {
   modelItem: '.core-model-select-model-item',
 }
 
+/**
+ * TRAE 国际版（Solo 页）与 Trae CN 共用一部分类名，但：
+ *   · 任务行还是 .taskItem / .taskText / taskItemSelected
+ *   · 消息还是 .turn，但回答不在 `toolcall=finish` 里，而是在
+ *     .turn__agent-message（.turn__agent-row--response）里
+ *   · 同端口还挂着 floatingButton.html，match 必须收到 'solo/solo'
+ */
+export const TRAE_SOLO_SELECTORS = {
+  ...TRAE_SELECTORS,
+  answer: '.turn__agent-message',
+}
+
 /** 一屏读全 */
-const READ_TRAE = `(() => {
+const buildReadTrae = (sel, answerSelector) => `(() => {
   const vis = el => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length);
-  const q = ${JSON.stringify(TRAE_SELECTORS)};
+  const q = ${JSON.stringify(sel)};
+  const ANSWER = ${JSON.stringify(answerSelector || '')};
   const box = el => { const r = el.getBoundingClientRect(); return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }; };
   const txt = el => (el.innerText || '').replace(/\\s+/g, ' ').trim();
 
@@ -57,11 +70,18 @@ const READ_TRAE = `(() => {
   const last = turns[turns.length - 1] || null;
   const tail = [...document.querySelectorAll(q.tail)].filter(vis);
 
-  // 回答：只要"完成卡"，工具调用那几条不要
-  const finishes = last ? [...last.querySelectorAll(q.finish)].map(el => {
-    const md = el.querySelector('.markdown-renderer') || el;
-    return (md.innerText || '').trim();
-  }).filter(Boolean) : [];
+  // 回答：CN 版只要"完成卡"；国际版 Solo 页直接读 agent-message
+  const finishes = last ? (ANSWER
+    ? [...last.querySelectorAll(ANSWER)].map(el => {
+        // 去掉 "TRAE" 抬头、时间、操作栏
+        const clone = el.cloneNode(true);
+        clone.querySelectorAll(q.notice, '.agent-message__header, .latest-assistant-bar, .assistant-action-bar').forEach(n => n.remove());
+        return (clone.innerText || '').trim();
+      }).filter(Boolean)
+    : [...last.querySelectorAll(q.finish)].map(el => {
+        const md = el.querySelector('.markdown-renderer') || el;
+        return (md.innerText || '').trim();
+      }).filter(Boolean)) : [];
 
   const notices = last ? [...last.querySelectorAll(q.notice)].map(txt).filter(Boolean) : [];
   const model = document.querySelector(q.modelTrigger);
@@ -75,7 +95,7 @@ const READ_TRAE = `(() => {
     sendBox: send ? box(send) : null,
     editing: editable ? box(editable) : null,
     editorText: editable ? (editable.innerText || '').trim().slice(0, 200) : null,
-    running: tail.length > 0,
+    running: tail.length > 0 || !!document.querySelector('button[aria-label*="停止"], button[aria-label*="中断"]'),
     turnCount: turns.length,
     lastTurnText: last ? (last.innerText || '').slice(-4000) : '',
     answer: finishes.join('\\n\\n'),
@@ -100,10 +120,17 @@ export function cleanTraeReply(text) {
     /^由\s*AI\s*生成/,
     /^\s*\d{1,2}:\d{2}\s*$/,
     /^\s*TRAE\s*$/,
+    /^异常打断$/,
     // 纯数字不能当垃圾：回答本身可能就是"1"（WorkBuddy 那边踩过一次，这里别再踩）
   ]
   const kept = lines.filter(l => !junk.some(re => re.test(l)))
-  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  // Solo 页的抬头/打断栏是行内的，会粘在正文前后
+  return kept.join('\n')
+    .replace(/^\s*TRAE\s*/, '')
+    .replace(/异常打断/g, '')
+    .replace(/由\s*AI\s*生成\s*$/, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
 
 /** 按标题找任务行（标题是 Trae 自动起的，可能被改写，所以有三级退化） */
@@ -135,15 +162,18 @@ export function createTraeChat(options = {}) {
     replyTimeoutMs: 10 * 60_000,
     model: 'DeepSeek-V4.1-Flash',
     process: 'Trae CN',
+    sel: TRAE_SELECTORS,
     ...options,
   }
+  const sel = { ...TRAE_SELECTORS, ...(cfg.sel || {}) }
+  const READ_TRAE = buildReadTrae(sel, sel.answer)
   let page = null
 
   const ensure = async () => {
     if (page) return page
     await waitForPort(cfg.port, 15_000).catch(() => null)
     page = await connectPage({ port: cfg.port, match: cfg.match })
-    if (!page) throw Object.assign(new Error('找不到 Trae CN 的页面 target'), { code: 'NO_DRIVER' })
+    if (!page) throw Object.assign(new Error(`找不到 ${cfg.process} 的页面 target`), { code: 'NO_DRIVER' })
     return page
   }
 

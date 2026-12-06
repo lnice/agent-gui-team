@@ -65,14 +65,28 @@ export function displayNameOf(model = {}) {
     { name: 'GLM-5.3-Flash', note: '', price: '0.08x' },
   ],
   // Qoder 的倍率符号在界面上是 ×，这里统一写成 x
-  qoder: [
-    { name: 'Auto', note: '', price: '0.3x' },
+  qoder: [    { name: 'Auto', note: '', price: '0.3x' },
     { name: '快速', note: '', price: '0.6x' },
     { name: 'Qwen4-Max', note: '', price: '0.4x' },
     { name: 'Qwen3.8-Flash', note: '', price: '0.1x' },
     { name: 'MiniMax-M4', note: '上新', price: '0.16x' },
     { name: 'DeepSeek-V4-Pro', note: '', price: '0.5x' },
     { name: 'Kimi-K3.1-Pro', note: '', price: '1.0x' },
+  ],
+  // TRAE 国际版：Solo 页的模型清单（Auto Mode 之外的内置模型）
+  'trae-intl': [
+    { name: 'Seed-2.1-Turbo', note: '', price: '' },
+    { name: 'GPT-6.2-As', note: '', price: '' },
+  ],
+  // ZCode：本机账号还没有可用模型，清单先留空（有套餐后 refresh-models 会补上）
+  zcode: [],
+  // 妙手：LongCat 系
+  miaoshou: [
+    { name: 'LongCat-2.5', note: '', price: '' },
+  ],
+  // StepCode：界面上是 step-5（带思考强度档位）
+  stepcode: [
+    { name: 'step-5', note: '思考强度 中', price: '' },
   ],
 }
 

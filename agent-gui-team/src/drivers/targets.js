@@ -48,6 +48,73 @@ export const GUI_TARGETS = {
       '--disable-features=CalculateNativeWinOcclusion',
     ],
   },
+  // TRAE 国际版：和 Trae CN 同源（VS Code 内核），选择器通用，只是账号/模型清单不同。
+  'trae-intl': {
+    id: 'trae-intl',
+    name: 'TRAE',
+    port: 9226,
+    // 国际版主界面是 solo（自治任务页），同端口还有个 floatingButton.html 的悬浮球页，别连错
+    match: ['solo/solo', 'workbench.html'],
+    exe: 'C:\\Users\\99342\\AppData\\Local\\Programs\\Trae\\Trae.exe',
+    process: 'Trae',
+    driver: 'trae-chat',
+    // Solo 页的回答在 .turn__agent-message 里，不在 CN 版的 toolcall=finish 卡里
+    driverOptions: { sel: 'solo' },
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
+  // ZCode：Z.ai 的桌面编程 agent，Electron + React，页面是 file:// 下的 renderer/index.html
+  zcode: {
+    id: 'zcode',
+    name: 'ZCode',
+    port: 9227,
+    match: ['renderer/index.html'],
+    exe: 'C:\\Program Files\\ZCode\\ZCode.exe',
+    process: 'ZCode',
+    driver: 'zcode-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
+  // 妙手（catpaw-moon）：Electron 版「AI Agent 桌面端」，页面是 file:// 下的 dist/index.html
+  miaoshou: {
+    id: 'miaoshou',
+    name: '妙手',
+    port: 9228,
+    match: ['app.asar/dist/index.html', 'dist/index.html'],
+    exe: 'C:\\Users\\99342\\AppData\\Local\\妙手\\妙手.exe',
+    process: '妙手',
+    driver: 'miaoshou-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
+  // StepCode：Electron 壳 + 内嵌 web host（页面是 data:text/html 的 SPA）
+  stepcode: {
+    id: 'stepcode',
+    name: 'StepCode',
+    port: 9229,
+    match: ['Step Code', 'data:text/html'],
+    exe: 'C:\\Program Files\\StepCode\\StepCode.exe',
+    process: 'StepCode',
+    driver: 'stepcode-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
   // Qoder CN：VS Code 系（Electron 43）的 AI IDE，跟 Trae 同源但面板是它自己的一套。
   qoder: {
     id: 'qoder',

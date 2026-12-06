@@ -6,14 +6,25 @@
  * driver 字段决定 —— 加一份新 GUI 不用改上层。
  */
 import { createChatGui } from './workbuddy-chat.js'
-import { createTraeChat } from './trae-chat.js'
+import { createTraeChat, TRAE_SOLO_SELECTORS } from './trae-chat.js'
 import { createQoderChat } from './qoder-chat.js'
+import { createMiaoshouChat } from './miaoshou-chat.js'
+import { createStepcodeChat } from './stepcode-chat.js'
+import { createZcodeChat } from './zcode-chat.js'
 import { resolveTarget } from './targets.js'
+
+/** driverOptions.sel 现在只服务 Trae 系：'solo' = 国际版 Solo 页那套 */
+const DRIVER_OPTIONS = {
+  solo: { sel: TRAE_SOLO_SELECTORS },
+}
 
 const FACTORY = {
   'workbuddy-chat': createChatGui,
   'trae-chat': createTraeChat,
   'qoder-chat': createQoderChat,
+  'miaoshou-chat': createMiaoshouChat,
+  'stepcode-chat': createStepcodeChat,
+  'zcode-chat': createZcodeChat,
 }
 
 export function createChatFor(targetId, options = {}) {
@@ -22,10 +33,13 @@ export function createChatFor(targetId, options = {}) {
   if (!make) {
     throw Object.assign(new Error(`${t.name} 没有对应的会话驱动（${t.driver}）`), { code: 'NO_DRIVER' })
   }
+  const extra = DRIVER_OPTIONS[t.driverOptions?.sel] ?? {}
   return make({
     port: options.port ?? t.port,
     match: options.match ?? t.match,
+    process: options.process ?? t.process,
     ...(t.model ? { model: options.model ?? t.model } : {}),
+    ...extra,
     ...options,
   })
 }
