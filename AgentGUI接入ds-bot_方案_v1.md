@@ -710,3 +710,10 @@ Croli（停在 `croli-app://app/login` 登录页）、quickwork（AWS Quick）�
 - 模型带倍率（0.50x–2.00x），名字含空格，单独解析（`parseLoomyModel`）
 - 界面补丁 I 把 `loomy` 归进「Agent GUI」；图标取 `resources\app\resources\icons\loomy-macos.png`（512px）
 - 验证：`node test/loomy-test.mjs`、`node test/live-acp-loomy.mjs`
+
+## 17. 商汤小浣熊接入（2026-12-06）
+
+- 端口 9232，驱动 `src/drivers/raccoon-chat.js`，选择器与坑见总纲 §3.17
+- 模型菜单两级：底部模型键 → 浮层里那行模型名 → 才出列表；列表无倍率
+- 界面补丁 J 把 `raccoon` / `小浣熊` 归进「Agent GUI」；图标取 `resources\assets\icon.ico`
+- 验证：`node test/raccoon-test.mjs`、`node test/live-acp-raccoon.mjs`

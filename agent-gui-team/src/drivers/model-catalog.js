@@ -22,7 +22,6 @@ export function slugify(name) {
     .replace(/-{2,}/g, '-')
     .replace(/^-|-$/g, '')
 }
-
 /** 免费判定：价格 0x/0.00x，或备注里写了"免费 / Free" */
 export function isFreeModel({ price, note } = {}) {
   const p = String(price ?? '').trim().toLowerCase()
@@ -106,6 +105,17 @@ export function displayNameOf(model = {}) {
     { name: 'Hy4 Flash', note: '', price: '0.50x' },
     { name: 'GLM 5.3 Flash', note: '', price: '0.80x' },
     { name: 'Qwen 3.8 Flash', note: '', price: '1.00x' },
+  ],
+  // 小浣熊（商汤）：模型列表只有名字，没有倍率
+  raccoon: [
+    { name: 'Raccoon-Work', note: '默认 · 推荐模型集', price: '' },
+    { name: 'DeepSeek-V4.1-Flash-1017', note: '', price: '' },
+    { name: 'GLM-5.3-Flash', note: '', price: '' },
+    { name: 'GLM-5.3', note: '', price: '' },
+    { name: 'Kimi-K3.1-Pro', note: '', price: '' },
+    { name: 'Qwen4-Max', note: '', price: '' },
+    { name: 'SenseNova-6.8-Flash-Lite', note: '', price: '' },
+    { name: 'SenseNova-6.8-Flash', note: '', price: '' },
   ],
 }
 

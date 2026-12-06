@@ -46,6 +46,7 @@ const ENTRIES = [
   { gui: 'stepcode', name: 'StepCode', args: ['--gui', 'stepcode'] },
   { gui: 'qwenwork', name: '千问办公', args: ['--gui', 'qwenwork'] },
   { gui: 'loomy', name: 'Loomy', args: ['--gui', 'loomy'] },
+  { gui: 'raccoon', name: '商汤小浣熊', args: ['--gui', 'raccoon'] },
 ]
 
 const argv = process.argv.slice(2)

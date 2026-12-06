@@ -147,6 +147,22 @@ export const GUI_TARGETS = {
       '--disable-features=CalculateNativeWinOcclusion',
     ],
   },
+  // 商汤小浣熊（RaccoonWork）：Electron，页面是自定义协议 raccoon-desktop://shell/local-agent/
+  raccoon: {
+    id: 'raccoon',
+    name: '商汤小浣熊',
+    port: 9232,
+    match: ['raccoon-desktop://'],
+    exe: 'C:\\Program Files\\@raccoonoffice-desktop\\商汤小浣熊.exe',
+    process: '商汤小浣熊',
+    driver: 'raccoon-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
+  },
   // Qoder CN：VS Code 系（Electron 43）的 AI IDE，跟 Trae 同源但面板是它自己的一套。
   qoder: {
     id: 'qoder',
