@@ -15,6 +15,8 @@
  * 每个 ACP 会话 = 一张 WorkBuddy 会话卡，所以 ds-bot 里每个 Bot 的上下文天然分开。
  */
 import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
 
 const VERSION = '0.1.0'
 
@@ -90,9 +92,28 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     await ensureConversation(acpId, entry.cwd)
     // ACP 没有独立的 system 通道：ds-bot 会把团队指令、Bot 身份和本轮消息一起
     // 拼进这次 prompt 的文字里，所以这里原样交给 GUI，不再套我们自己的抬头。
+    // 排查用：AGENT_GUI_PROMPT_DUMP=<目录> 时把每次真实发出去的文字落盘（默认关）
+    const dumpDir = process.env.AGENT_GUI_PROMPT_DUMP
+    if (dumpDir) {
+      try {
+        fs.mkdirSync(dumpDir, { recursive: true })
+        fs.appendFileSync(path.join(dumpDir, 'prompts.ndjson'), `${JSON.stringify({ at: Date.now(), session: acpId, mode: entry.modeId, cwd: entry.cwd, text: outText })}\n`)
+      } catch (error) {
+        log(`prompt 落盘失败：${error?.message ?? error}`)
+      }
+    }
+    // GUI 不吃 system 通道：这条会话的第一条消息先带上「工作目录 + 权限」约束，
+    // 之后不再重复（换模式会重启 ACP 会话，新会话会重新带一次）。
+    let outText = text
+    if (!entry.scoped) {
+      entry.scoped = true
+      const note = scopeNote(entry)
+      if (note) outText = `${note}\n\n${text}`
+    }
+
     let res
     try {
-      res = await chat.ask(text, { signal, timeoutMs: 10 * 60_000 })
+      res = await chat.ask(outText, { signal, timeoutMs: 10 * 60_000 })
     } catch (error) {
       // 被取消不是故障：ds-bot 等着 cancelled 这个词
       if (signal?.aborted || error?.code === 'ABORTED') return { stopReason: 'cancelled' }
@@ -136,6 +157,29 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     }
   }
 
+  // ds-bot 把 Bot 的权限档映射到 ACP 的 mode（见 ds-bot's engines.js MODES）：
+  //   read-only → ask ／ workspace-write → accept-edits ／ danger-full-access → bypass
+  // id 必须用这几个名字，否则 ds-bot 认不出、档位静默失效。
+  const MODES = [
+    { id: 'ask', name: '只读', description: '只看不改：不写文件、不改系统状态' },
+    { id: 'accept-edits', name: '可改工作区', description: '只在该 Bot 的工作目录内改文件' },
+    { id: 'bypass', name: '完全访问', description: '不限目录与操作' },
+  ]
+  const DEFAULT_MODE = 'accept-edits'
+  const modesPayload = (currentModeId) => ({ currentModeId: currentModeId || DEFAULT_MODE, availableModes: MODES })
+
+  // GUI 那边不认 ACP 的 mode，也没有 system 通道：把「工作目录 + 权限」写成一段约束，
+  // 跟这条会话的第一条消息一起过去。之后由 GUI 自己的模型遵守，我们拦不住它越界。
+  function scopeNote(entry) {
+    const out = []
+    const cwd = entry.cwd || ''
+    if (cwd) out.push(`[工作目录] ${cwd}。文件操作只用这个目录下的绝对路径，不要读写别处。`)
+    if (entry.modeId === 'ask') out.push('[权限] 只读模式：不要创建、修改、删除任何文件，也不要执行会改变系统状态的命令。')
+    else if (entry.modeId === 'bypass') out.push('[权限] 完全访问：按用户授权执行；破坏性操作先说明再动手。')
+    else out.push(`[权限] 可改工作区：只允许修改 ${cwd || '该 Bot 的工作目录'} 内的文件，目录外不要动。`)
+    return out.join('\n')
+  }
+
   const handlers = {
     initialize(params) {
       return {
@@ -152,9 +196,9 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
 
     async 'session/new'(params) {
       const acpId = `gui-${randomUUID()}`
-      live.set(acpId, { label: '', cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '' })
+      live.set(acpId, { label: '', cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '', modeId: DEFAULT_MODE, scoped: false })
       log(`新会话 ${acpId}（cwd=${params?.cwd ?? defaultCwd}）`)
-      return { sessionId: acpId, modes: [], models: modelPayload(await currentModelIdSafe()) }
+      return { sessionId: acpId, modes: modesPayload(DEFAULT_MODE), models: modelPayload(await currentModelIdSafe()) }
     },
 
     async 'session/load'(params) {
@@ -162,9 +206,9 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       if (!acpId) throw rpcError(-32602, 'sessionId is required')
       const known = sessions.get(acpId)
       if (!known) throw rpcError(-32002, `Unknown session ${acpId}`)
-      live.set(acpId, { label: known.label, cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '' })
+      live.set(acpId, { label: known.label, cwd: params?.cwd ?? defaultCwd, controller: null, modelId: '', modeId: DEFAULT_MODE, scoped: false })
       log(`恢复会话 ${acpId} → 「${known.label}」`)
-      return { modes: [], models: modelPayload(await currentModelIdSafe()) }
+      return { modes: modesPayload(DEFAULT_MODE), models: modelPayload(await currentModelIdSafe()) }
     },
 
     'session/prompt'(params) {
@@ -212,7 +256,16 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       log(`会话 ${acpId} 选模型 → ${modelId}`)
       return {}
     },
-    'session/set_mode': () => ({}),
+    'session/set_mode'(params) {
+      const entry = live.get(String(params?.sessionId ?? ''))
+      const modeId = String(params?.modeId ?? '')
+      if (entry && MODES.some(m => m.id === modeId)) {
+        if (entry.modeId !== modeId) entry.scoped = false
+        entry.modeId = modeId
+        log(`会话 ${params?.sessionId} 权限模式 → ${modeId}`)
+      }
+      return {}
+    },
     'session/set_config_option': () => ({}),
   }
 
