@@ -142,7 +142,9 @@ export function createGuiAdapter({ chat, chats, targets, models, sessions, log =
 
     const hint = await ensureConversation(target, sessionId)
     const prompt = buildChatPrompt({ system, user, botName: '' })
-    const res = await g.ask(prompt, { signal: options?.signal, timeoutMs: replyTimeoutMs })
+    // 预算按 GUI 自己的上限来，别用插件配置里那个"预期任务时长"（默认 10 分钟）。
+    // 任务型 GUI 跑 20~30 分钟是常态，写死 10 分钟会把还在跑的任务判成失败。
+    const res = await g.ask(prompt, { signal: options?.signal, timeoutMs: g.replyTimeoutMs ?? replyTimeoutMs })
 
     // 第一次说话后，卡片标题才有意义：记下来，下次直接切回来
     const key = keyOf(target, sessionId)

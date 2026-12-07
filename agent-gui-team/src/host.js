@@ -103,7 +103,10 @@ export function personaFor(cfg, { bot, identity, scope = 'exec' } = {}) {
 export function apply(ctx, config = {}) {
   const cfg = {
     workspace: '',
-    maxTaskMinutes: 10,
+    // 单任务预期时长：派活时拿它跟任务估时比（capability 的 tooSlow），
+    // 也是通道的默认上限。GUI 类任务动辄二三十分钟，10 分钟会让长任务
+    // 直接被排除在这个通道之外，看起来就像"被改派给别人"。
+    maxTaskMinutes: 30,
     queueMinutes: 30,
     ...config,
   }

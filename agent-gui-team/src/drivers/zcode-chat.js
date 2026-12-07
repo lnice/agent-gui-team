@@ -234,10 +234,12 @@ export function createZcodeChat(options = {}) {
     let quiet = 0
     let lastGrowAt = Date.now()
     let sawTurn = false
-    const deadline = Date.now() + cfg.replyTimeoutMs
+    let deadline = Date.now() + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
       await sleep(cfg.stepMs)
+      // 授权弹窗挂着时 GUI 不亮"运行中"，不能当成答完；顺延 deadline 等于暂停计时
+      if (approvalBusy()) { deadline += cfg.stepMs; still = 0; quiet = 0; continue }
       const cur = await read()
       const now = cur.answer
       const nextTurn = cur.turnCount > baseTurns

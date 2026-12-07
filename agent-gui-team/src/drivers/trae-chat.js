@@ -432,10 +432,12 @@ export function createTraeChat(options = {}) {
     let still = 0
     let quiet = 0
     let notices = []
-    const deadline = Date.now() + cfg.replyTimeoutMs
+    let deadline = Date.now() + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
       await sleep(cfg.stepMs)
+      // 授权弹窗挂着时 GUI 不亮"运行中"，不能当成答完；顺延 deadline 等于暂停计时
+      if (approvalBusy()) { deadline += cfg.stepMs; still = 0; quiet = 0; continue }
       const cur = await read()
       // 发出去之后窗口被最小化了：内容在，但列表不渲染，重新亮一下窗口
       if (cur.turnCount === baseTurns && Date.now() - t0 > 8_000 && !(await visible())) {

@@ -15,7 +15,7 @@ export const inject = ['tools']
 export const Config = z.object({
   // 留空 = $DSH_HOME/agent-team
   workspace: z.string().default(''),
-  maxTaskMinutes: z.number().default(10),
+  maxTaskMinutes: z.number().default(30),
   queueMinutes: z.number().default(30),
 
   // ── 人设：设置页 › Agent GUI 团队 就是改这四个 ────────────────────

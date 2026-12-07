@@ -266,6 +266,9 @@ export function createChatGui(options = {}) {
     ...options,
   }
   let page = null
+  /** 对外句柄。assertNoDialog 要在闭包里读 onApproval（上层会话期间才挂上来），
+   *  所以先占位、最后再填充，不能直接 return 字面量。 */
+  const api = {}
 
   const ensure = async () => {
     if (page) return page
@@ -284,8 +287,13 @@ export function createChatGui(options = {}) {
     }
   }
 
+  /**
+   * 遇到授权框怎么办：默认当故障抛出去（没人接的话，干等只会卡到超时）。
+   * 但上层如果挂了 onApproval（ACP 那条链路），这个框已经转成 Bot 里的审批卡了，
+   * 这里就不能再报错，得让 ask 继续等——等的是人，不是 GUI。
+   */
   const assertNoDialog = s => {
-    if (s.dialogs?.length) {
+    if (s.dialogs?.length && !api.onApproval) {
       throw Object.assign(new Error(`GUI 弹了授权框：${s.dialogs[0]}`), { code: 'APPROVAL_STUCK' })
     }
   }
@@ -523,10 +531,12 @@ export function createChatGui(options = {}) {
     let quiet = 0
     const startedAt = Date.now()
     let finished = false
-    const deadline = startedAt + cfg.replyTimeoutMs
+    let deadline = startedAt + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
       await sleep(cfg.stepMs)
+      // 授权弹窗挂着时 GUI 不亮"运行中"，不能当成答完；顺延 deadline 等于暂停计时
+      if (approvalBusy()) { deadline += cfg.stepMs; still = 0; quiet = 0; continue }
       const cur = await read()
       assertNoDialog(cur)
 
@@ -591,7 +601,7 @@ export function createChatGui(options = {}) {
     return { ok: true, signedIn: true, account: raw.nickname || raw.uid.slice(0, 8), plan }
   }
 
-  return {
+  Object.assign(api, {
     read,
     // 探针/调试用：拿到底层 CDP 页面
     raw: () => ensure(),
@@ -606,6 +616,7 @@ export function createChatGui(options = {}) {
     loginStatus,
     ask,
     close() { page?.close(); page = null },
-  }
+  })
+  return api
 }
 

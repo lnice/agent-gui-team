@@ -57,7 +57,10 @@ export function apply(ctx, config = {}) {
     models,
     sessions: createSessionMap(root),
     log: m => ctx.logger?.info?.(`[agent-gui-llm] ${m}`),
-    replyTimeoutMs: (config.maxTaskMinutes ?? 10) * 60_000,
+    // 兜底值：真正每轮用的是驱动自己的 replyTimeoutMs（见 adapter.js 的 g.ask）。
+    // 这里不再拿 maxTaskMinutes 当超时——那是"预计任务多长"，拿来当超时会把
+    // 还在 GUI 里跑的长任务判成失败。
+    replyTimeoutMs: (config.maxTaskMinutes ?? 30) * 60_000,
   })
 
   // 一个路由一个适配器；DSH 拿它去填 provider 列表和流式调用

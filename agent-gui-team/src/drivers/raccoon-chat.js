@@ -312,10 +312,12 @@ export function createRaccoonChat(options = {}) {
     let answer = ''
     let calm = 0
     const baseAnswer = s.answer || ''
-    const deadline = Date.now() + cfg.replyTimeoutMs
+    let deadline = Date.now() + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
       await sleep(cfg.stepMs)
+      // 授权弹窗挂着时 GUI 不亮"运行中"，不能当成答完；顺延 deadline 等于暂停计时
+      if (approvalBusy()) { deadline += cfg.stepMs; calm = 0; continue }
       const cur = await read()
       const text = (cur.answer || '').trim()
       if (cur.running) sawRunning = true

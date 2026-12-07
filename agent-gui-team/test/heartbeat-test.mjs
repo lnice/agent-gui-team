@@ -57,8 +57,12 @@ await call('session/prompt', {
 })
 
 const updates = out.slice(before).filter(m => m.method === 'session/update')
-const beats = updates.filter(m => m.params?.update?.sessionUpdate === 'x.dsh.heartbeat')
+// 心跳必须是 agent_thought_chunk：群聊的 4 分钟无进展判定只认
+// assistant/message、tool/call、reasoning-delta 这类进展事件，
+// 自定义类型会被 acp.js 直接丢掉，任务跑久了会被判"未响应"转给别人。
+const beats = updates.filter(m => m.params?.update?.sessionUpdate === 'agent_thought_chunk')
 assert.ok(beats.length >= 2, `ask 期间应至少发 2 次心跳，实际 ${beats.length}`)
+assert.ok(beats.every(m => /仍在执行/.test(m.params.update.content?.text ?? '')), '心跳文案应说明还在执行')
 assert.ok(updates.some(m => m.params?.update?.sessionUpdate === 'agent_message_chunk'), '正常吐字仍在')
 
 // 心跳不能污染正文：所有 chunk 拼起来必须只有"收到"
@@ -80,7 +84,7 @@ await call('session/prompt', {
 })
 const beats2 = out.slice(before2)
   .filter(m => m.method === 'session/update')
-  .filter(m => m.params?.update?.sessionUpdate === 'x.dsh.heartbeat')
+  .filter(m => m.params?.update?.sessionUpdate === 'agent_thought_chunk')
 assert.ok(beats2.length >= 2, `ready() 期间应也发心跳，实际 ${beats2.length}`)
 
 console.log(`ready() 期间心跳 ${beats2.length} 次，通过`)

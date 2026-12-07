@@ -54,7 +54,7 @@ export function promptTextOf(prompt) {
  *   不上报的话，ds-bot 的 Bot 详情里"模型"只有一项「CLI 默认」——因为 ACP 侧没声明过别的。
  * @param {Function} [deps.readCurrentModel] 读 GUI 当前模型（可选，读不到就用 models[0]）
  */
-export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy', models = [], readCurrentModel, botFolders, heartbeatMs = 30_000 }) {
+export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy', models = [], readCurrentModel, botFolders, heartbeatMs = 60_000, approvalTimeoutMs = 20 * 60_000 }) {
   const send = message => write(message)
   // Bot 的「工作文件夹」只有 DS Bot 自己知道，且它不会随会话搬：换完目录，老会话的
   // cwd 还是旧的。所以每轮拿会话里认出的 Bot 名去它的状态文件对一次。
@@ -80,10 +80,47 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
   })
   const notify = (method, params) => send({ jsonrpc: '2.0', method, params })
 
+  /**
+   * Agent → client 的反向请求（目前只有 session/request_permission 用得上）。
+   *
+   * ACP 是双向的：ds-bot 的 acp.js 在 onRequest 里处理 session/request_permission，
+   * 把请求变成一张审批卡（任务状态转 waiting_approval），用户点完再把
+   * { outcome: { outcome:'selected', optionId } } 作为响应回过来。
+   *
+   * 超时不是错误：人可能不在。返回 null，上层按"没人批"处理（点拒绝），
+   * 不能让 GUI 一直挂在弹窗上。
+   */
+  let rpcSeq = 0
+  const pendingReplies = new Map()
+  function request(method, params, timeoutMs = 20 * 60_000) {
+    const id = `srv-${++rpcSeq}`
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        pendingReplies.delete(id)
+        log(`${method} 等待超时（${Math.round(timeoutMs / 60_000)} 分钟），按未答复处理`)
+        resolve(null)
+      }, timeoutMs)
+      timer.unref?.()
+      pendingReplies.set(id, { resolve, timer })
+      send({ jsonrpc: '2.0', id, method, params })
+    })
+  }
+
+  /** 客户端对我们的反向请求作出的响应 */
+  function settleReply(message) {
+    const entry = pendingReplies.get(message.id)
+    if (!entry) return false
+    pendingReplies.delete(message.id)
+    clearTimeout(entry.timer)
+    if (message.error) entry.resolve(null)
+    else entry.resolve(message.result ?? null)
+    return true
+  }
+
+
   /** acpSessionId → { label, cwd, controller } */
   const live = new Map()
   let gate = Promise.resolve()
-
   const serial = fn => {
     const next = gate.then(fn, fn)
     gate = next.catch(() => {})
@@ -124,6 +161,51 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     if (entry) entry.cwd = cwd ?? entry.cwd
   }
 
+  /**
+   * GUI 弹出授权框时，把它转成 ds-bot 的审批卡，等用户在 Bot 里选。
+   *
+   * 这是整条链路的中间一段，两头都不是我们：
+   *   GUI 弹框 → 驱动层探测到 →（这里）发 session/request_permission
+   *   → ds-bot 出审批卡、任务转 waiting_approval → 用户点 → 回 optionId
+   *   → 驱动层按 optionId 点回 GUI
+   *
+   * 返回值是 GUI 侧的 optionId；null = 没批（超时/取消），驱动层会按拒绝处理。
+   */
+  let permSeq = 0
+  // 关掉的方式：AGENT_GUI_APPROVAL=0 —— 退回旧行为（弹窗没人管，等超时）
+  const approvalEnabled = process.env.AGENT_GUI_APPROVAL !== '0'
+  /** 弹窗文字 → ACP 的 tool kind；ds-bot 用它决定要不要显示"会改动文件" */
+  const kindOfPopup = text => {
+    const t = String(text ?? '')
+    if (/文件|文件夹|目录|写入|修改|编辑|保存|File|Edit|Write|Delete/i.test(t)) return 'edit'
+    return 'execute'
+  }
+
+  async function askApproval(acpId, info) {
+    const options = (info?.options ?? []).map(o => ({ optionId: o.optionId, name: o.label, kind: o.kind }))
+    if (!options.length) return null
+    log(`会话 ${acpId}：${chat.name ?? 'GUI'} 弹出授权框，转成 Bot 审批（${options.map(o => o.name).join(' / ')}）`)
+    const res = await request('session/request_permission', {
+      sessionId: acpId,
+      toolCall: {
+        toolCallId: `gui-perm-${++permSeq}`,
+        title: `${chat.name ?? 'GUI'} 请求授权`,
+        kind: kindOfPopup(info.text),
+        status: 'pending',
+        rawInput: { 弹窗: String(info.text ?? '').slice(0, 800) },
+      },
+      options,
+    }, approvalTimeoutMs)
+    const outcome = res?.outcome
+    if (outcome?.outcome !== 'selected') {
+      log(`会话 ${acpId}：审批未获答复，按拒绝处理`)
+      return null
+    }
+    const picked = String(outcome.optionId ?? '')
+    log(`会话 ${acpId}：审批结果 → ${picked || '(空)'}`)
+    return picked || null
+  }
+
   async function runPrompt(acpId, text, signal) {
     const entry = live.get(acpId)
     if (!entry) throw rpcError(-32002, 'Unknown session')
@@ -137,15 +219,28 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
 
     // GUI 没开就先拉起来：下面的 ensureModel / openConversation / newConversation 都要碰窗口，
     // 只等 ask 再启动的话，前面这几步会先在 waitForPort 上磨 15 秒然后失败。
-    // 心跳从这里就起：ds-bot 对本地 Agent 有 10 分钟空闲上限（adapter.js 的 IDLE_CLOSE_MS），
-    // 计时器只被 ACP 的 session/update 通知重置 —— adapter 把 prompt 的 onProgress 直接绑到
-    // scheduleIdle，而 acp.js 里任何 sessionUpdate 是字符串的 update 都会回调它。
-    // 整轮里"启动 GUI / 切模型 / 新建会话 / 等回答"都可能长时间不出声，只包住 ask 会漏掉
-    // 前三段（MiniMax Code 这种启动慢的就在这一步被判 stalled）。所以整段包住。
-    // 非标准类型：acp.js 的 switch 落到 default 分支，不 push 任何事件，聊天界面完全无感。
+    // 心跳从这里就起，整段包住（启动 GUI / 切模型 / 新建会话 / 等回答都可能长时间不出声）。
+    //
+    // 两类看门狗都靠它续命：
+    //   ① ds-bot 对本地 Agent 的 10 分钟空闲上限（adapter.js 的 IDLE_CLOSE_MS）——
+    //      adapter 把 prompt 的 onProgress 绑到 scheduleIdle，acp.js 里任何
+    //      sessionUpdate 是字符串的 update 都会回调它。
+    //   ② 群聊里 4 分钟没进展就判"未响应"（groups.js 的 ROOM_REPLY_TIMEOUT_MS），
+    //      它只认 assistant/message、tool/call、reasoning-delta 这一小撮进展事件。
+    //      所以心跳必须走 agent_thought_chunk —— 自定义类型 acp.js 会直接丢掉，
+    //      群聊那边一个字都收不到，任务跑久了就被当成没响应交给别人。
+    // 内容写"还在执行 + 已用时"，看得见进度，也不占正文。
+    const startedAt = Date.now()
     const beatTimer = setInterval(() => {
       if (signal?.aborted) return
-      notify('session/update', { sessionId: acpId, update: { sessionUpdate: 'x.dsh.heartbeat' } })
+      const minutes = Math.max(1, Math.round((Date.now() - startedAt) / 60_000))
+      notify('session/update', {
+        sessionId: acpId,
+        update: {
+          sessionUpdate: 'agent_thought_chunk',
+          content: { type: 'text', text: `（${chat.name ?? 'GUI'} 仍在执行，已 ${minutes} 分钟；长任务请勿中断）` },
+        },
+      })
     }, heartbeatMs)
     beatTimer.unref?.()
     try {
@@ -214,7 +309,13 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       // 上限跟着驱动自己的 replyTimeoutMs 走，再留一分钟收尾；原来写死 10 分钟，
       // 跟 ds-bot 的空闲上限撞在一起，任务型 GUI 根本等不到回答就超时。
       const budget = (chat.replyTimeoutMs ?? 20 * 60_000) + 60_000
-      res = await chat.ask(outText, { signal, timeoutMs: budget })
+      // onApproval 让驱动层在 ask 期间监视授权弹窗（见 drivers/approval.js）。
+      // 不支持（或没挂 raw）的驱动会忽略这个字段，行为不变。
+      res = await chat.ask(outText, {
+        signal,
+        timeoutMs: budget,
+        ...(approvalEnabled ? { onApproval: info => askApproval(acpId, info) } : {}),
+      })
     } catch (error) {
       // 被取消不是故障：ds-bot 等着 cancelled 这个词
       if (signal?.aborted || error?.code === 'ABORTED') return { stopReason: 'cancelled' }
@@ -395,7 +496,12 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
   function onLine(line) {
     let message
     try { message = JSON.parse(line) } catch { return }
-    if (!message || typeof message !== 'object' || typeof message.method !== 'string') return
+    if (!message || typeof message !== 'object') return
+    // 先认响应：它对我们的反向请求作答，没有 method 字段
+    if (typeof message.method !== 'string') {
+      if (message.id !== undefined && (message.result !== undefined || message.error !== undefined)) settleReply(message)
+      return
+    }
 
     const { id, method, params } = message
     if (id === undefined) { onNotification(method, params); return }

@@ -16,6 +16,8 @@
  *   会话项   ._conversationTitle_*（点父级切换）
  *   新建     ._newChatRow_*
  */
+import { approvalBusy } from './approval.js'
+
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 /** inspector 口没有 /json/version，只有 /json/list，所以自己轮询 */
@@ -201,11 +203,13 @@ export function createChatGui(options = {}) {
 
   /** 等这一轮答完：助手消息非空，且连续两次采样不变 */
   const waitReply = async (before, { signal, timeoutMs }) => {
-    const deadline = Date.now() + timeoutMs
+    let deadline = Date.now() + timeoutMs
     let last = ''
     let stable = 0
     for (;;) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
+      // 授权弹窗挂着时它在等人，不是在跑：别让"文字不变"被判成答完
+      if (approvalBusy()) { deadline += 2_000; stable = 0 }
       const state = await read().catch(() => null)
       const text = state?.text ?? ''
       if (text && text !== before) {

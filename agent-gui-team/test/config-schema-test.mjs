@@ -31,12 +31,13 @@ const empty = Config({})
 assert.equal(empty.identity.get(), '')
 assert.equal(empty.prompt.get(), '')
 assert.equal(live(empty.identity, '兜底'), '兜底')
-assert.equal(live(empty.maxTaskMinutes, 10), 10)
+// 默认上限 30 分钟：GUI 任务动辄二三十分钟，10 分钟会把长任务排除在通道之外
+assert.equal(live(empty.maxTaskMinutes, 30), 30)
 
 // 3. 只写一部分时，缺的字段有默认值而不是 undefined
 const partial = Config({ queueMinutes: 5 })
 assert.equal(partial.queueMinutes, 5)
-assert.equal(partial.maxTaskMinutes, 10)
+assert.equal(partial.maxTaskMinutes, 30)
 assert.equal(partial.team.channels.length, 0)
 
 // 4. live()：引用取值、空串回落、普通值直通

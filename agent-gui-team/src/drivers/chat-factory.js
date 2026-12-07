@@ -22,6 +22,7 @@ import { createChatGui as createMarvisChat } from './marvis-chat.js'
 import { resolveTarget } from './targets.js'
 import { ensureRunning } from './launch.js'
 import { windowState, minimizeWindow } from './win-focus.js'
+import { startApprovalWatch } from './approval.js'
 
 /** driverOptions.sel 现在只服务 Trae 系：'solo' = 国际版 Solo 页那套 */
 const DRIVER_OPTIONS = {
@@ -81,9 +82,20 @@ function withAutoLaunch(chat, target, log) {
       // 这一轮可能被驱动的 ensureVisible 恢复出来发消息，发完得还回去，
       // 否则用户桌面会留一堆窗口。用户自己开着的窗口不动。
       const before = windowState(target.process)
+      // 授权弹窗的监视线程：与 ask 并发跑，所有 GUI 共用一套探测逻辑，
+      // 驱动本身不用知道"审批"这回事。onApproval 存在时才起。
+      // 同时把 onApproval 挂到原始驱动对象上——个别驱动（WorkBuddy）会据此
+      // 决定"遇到弹窗是报错还是交出去"。
+      const prevApproval = chat.onApproval
+      if (typeof options.onApproval === 'function') chat.onApproval = options.onApproval
+      const watcher = typeof options.onApproval === 'function'
+        ? startApprovalWatch(chat, options.onApproval, { log })
+        : null
       try {
         return await ask(prompt, options)
       } finally {
+        watcher?.stop()
+        chat.onApproval = prevApproval
         if (before.ok && before.iconic) minimizeWindow(target.process)
       }
     },
