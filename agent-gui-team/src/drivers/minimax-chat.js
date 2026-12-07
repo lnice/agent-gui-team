@@ -18,6 +18,7 @@
  */
 import { connectPage, waitForPort, until } from './cdp.js'
 import { approvalBusy } from './approval.js'
+import { blockerAt, blockedMessage } from './overlay.js'
 import { showWindow } from './win-focus.js'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -371,11 +372,18 @@ export function createMinimaxChat(options = {}) {
     if (!(await until(sent, { timeoutMs: 6_000, intervalMs: 400 }))) {
       const again = await read()
       if (again.sendBox) await clickBox(again.sendBox)
-      if (!(await until(sent, { timeoutMs: 4_000, intervalMs: 400 }))) {
+      let ok = await until(sent, { timeoutMs: 4_000, intervalMs: 400 })
+      if (!ok) {
         for (const type of ['rawKeyDown', 'keyUp']) {
           await p.send('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: 13, key: 'Enter', code: 'Enter' })
         }
-        await until(sent, { timeoutMs: 5_000, intervalMs: 400 })
+        ok = await until(sent, { timeoutMs: 5_000, intervalMs: 400 })
+      }
+      // 发不出去就得当场说清楚。原来这里不报错，直接往下等回答，
+      // 于是 GUI 里任务根本没开始，Bot 却干等到超时——表现就是"收不到回复"。
+      if (!ok) {
+        const blocker = await blockerAt(p, (await read()).sendBox ?? s2.sendBox)
+        throw Object.assign(new Error(blockedMessage('MiniMax', blocker)), { code: 'SEND_FAILED' })
       }
     }
 

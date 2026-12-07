@@ -19,6 +19,7 @@
  */
 import { connectPage, waitForPort, until } from './cdp.js'
 import { approvalBusy } from './approval.js'
+import { blockerAt, blockedMessage } from './overlay.js'
 import { showWindow } from './win-focus.js'
 import { parseModelLabel } from './model-label.js'
 
@@ -332,7 +333,12 @@ export function createQianwengoChat(options = {}) {
         for (const type of ['rawKeyDown', 'keyUp']) {
           await p.send('Input.dispatchKeyEvent', { type, windowsVirtualKeyCode: 13, key: 'Enter', code: 'Enter' })
         }
-        await until(sent, { timeoutMs: 5_000, intervalMs: 400 })
+        const ok = await until(sent, { timeoutMs: 5_000, intervalMs: 400 })
+        // 发不出去要当场报，否则 GUI 里任务没开始、Bot 却干等到超时
+        if (!ok) {
+          const blocker = await blockerAt(p, (await read()).sendBox)
+          throw Object.assign(new Error(blockedMessage('千问 GO', blocker)), { code: 'SEND_FAILED' })
+        }
       }
     }
 

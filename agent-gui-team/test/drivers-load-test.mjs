@@ -19,7 +19,7 @@ const dir = path.join(here, '..', 'src', 'drivers')
 const files = fs.readdirSync(dir).filter(f => f.endsWith('-chat.js')).sort()
 
 /** 从这些模块引入的符号，用到就必须导入 */
-const GUARDED = ['approvalBusy', 'startApprovalWatch', 'probeApproval', 'clickApprovalOption']
+const GUARDED = ['approvalBusy', 'startApprovalWatch', 'probeApproval', 'clickApprovalOption', 'blockerAt', 'blockedMessage']
 
 let checked = 0
 for (const file of files) {
