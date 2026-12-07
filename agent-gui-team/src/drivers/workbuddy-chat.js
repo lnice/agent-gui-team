@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 会话级的 WorkBuddy 驱动：把 GUI 当成"一个会聊天的执行者"，
  * 而不是"一个产出文件的任务机"（那是 workbuddy.js 的活）。
  *
@@ -429,6 +429,10 @@ export function createChatGui(options = {}) {
     const s0 = await read()
     assertNoDialog(s0)
     if (!s0.hasNew) throw Object.assign(new Error('找不到「新建任务」按钮'), { code: 'GUI_TIMEOUT' })
+    // 刚启动 / 刚点过新建：界面本来就停在「新建任务」空白页（文档区没有内容），
+    // 再点一下不会产生任何变化，直接算成功。
+    // 注意不能要求"连历史卡片也没有"——历史卡是持久化的，新窗口照样有 5 张。
+    if (s0.chars === 0) return true
     await clickBox(s0.newBox)
     // 真机上点完会切到「新建任务」页：会话文档整个消失（chars = -1），卡片不增加。
     // 所以判据看"页面变了"，别看卡片数。
@@ -516,6 +520,7 @@ export function createChatGui(options = {}) {
     let sawRunning = false
     let last = ''
     let still = 0
+    let quiet = 0
     const startedAt = Date.now()
     let finished = false
     const deadline = startedAt + cfg.replyTimeoutMs
@@ -528,6 +533,9 @@ export function createChatGui(options = {}) {
       if (cur.running) {
         sawRunning = true
         still = 0
+        // running 偶尔不回落：文字几十秒没动，就按"已经收尾"处理
+        if (cur.text && cur.text === last) { quiet += 1; if (quiet >= 20) { finished = true; break } }
+        else quiet = 0
         last = cur.text
         continue
       }
@@ -590,6 +598,8 @@ export function createChatGui(options = {}) {
     newConversation,
     openConversation,
     conversations: async () => (await read()).cards,
+    /** 让上层 ACP 按这一轮的真实预算等，而不是写死 10 分钟 */
+     replyTimeoutMs: cfg.replyTimeoutMs,
     currentModel,
     listModels,
     ensureModel,

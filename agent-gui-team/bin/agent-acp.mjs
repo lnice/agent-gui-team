@@ -38,16 +38,25 @@ const sessions = createSessionMap(root)
 // 调试日志只写 stderr：stdout 是协议通道，混一个字都会让 ds-bot 解析失败
 const log = message => process.stderr.write(`[${target.id}] ${message}\n`)
 
-const chat = createChatFor(target.id, { port, match })
+const chat = createChatFor(target.id, { port, match, log })
 
-// 先确认窗口在，不在就立刻失败，别让 ds-bot 等 20 分钟
-try {
-  await chat.read()
-} catch (error) {
-  log(`连不上 ${target.name}（127.0.0.1:${port}）：${error?.message ?? error}`)
-  log(`先在终端跑：node bin/gui-launch.mjs --gui ${target.id}，并保持窗口打开`)
-  process.exit(1)
-}
+// 启动时探一次窗口：放后台，既不退出也不阻塞 initialize。
+//  - 不退出：ds-bot 挂载本地 Agent 时先发 initialize（不碰 GUI），exit(1) 会让它报
+//    「WorkBuddy exited (1)」，Bot 还没建完就红了。
+//  - 不阻塞：GUI 没开时驱动要等 waitForPort 15s，而 ds-bot 的 initialize 只有 30s，
+//    同步 await 会让"创建 Bot"明显卡顿。
+// 真正要投递时 chat-factory 会再把没在运行的 GUI 拉起来。
+void (async () => {
+  try {
+    await chat.read()
+    log(`已连上 ${target.name}（127.0.0.1:${port}）`)
+  } catch (error) {
+    const raw = String(error?.message ?? error)
+    const why = /fetch failed|ECONNREFUSED|aborted|timeout/i.test(raw) ? '端口没监听' : raw
+    log(`暂时连不上 ${target.name}（127.0.0.1:${port}）：${why}`)
+    log(`不影响创建 Bot；第一次对话时会自动启动它（也可以先手动跑 node bin/gui-launch.mjs --gui ${target.id}）`)
+  }
+})()
 
 log(`ACP 就绪（${target.name}@${port}），会话映射：${root}`)
 

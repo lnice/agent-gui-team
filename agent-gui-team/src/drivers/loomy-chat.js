@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 讯飞 Loomy（iFlyTek，`C:\Program Files\Loomy`）的会话级驱动。
  *
  * 真机摸出来的桩（Loomy 2.0.0 / Electron，CDP 9231）：
@@ -348,26 +348,43 @@ export function createLoomyChat(options = {}) {
     }
     if (!sent) throw Object.assign(new Error('点了「发送」也没发出去，输入框里还留着字'), { code: 'GUI_TIMEOUT' })
 
+    // 只认"本轮新增的那条回答"。用户消息比回答先渲染，那一刻读到的 answer 还是
+    // 上一轮的；旧写法 turnCount/userCount 任一变大就开始比文本，连续发消息时会把
+    // 上一轮的答案当成这一轮的返回。所以先等新回答出现（fresh），再比文本稳定。
     let sawRunning = false
+    let fresh = false
     let answer = ''
-    let still = 0
+    let calm = 0
+    const baseAnswer = s.answer || ''
     const deadline = Date.now() + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
       await sleep(cfg.stepMs)
       const cur = await read()
-      if (cur.running) { sawRunning = true; still = 0; answer = cur.answer || answer; continue }
-      if (cur.turnCount > baseTurns || cur.userCount > baseUsers || sawRunning) {
-        const now = cur.answer
-        if (now && now === answer) {
-          still += 1
-          if (still >= 2) break
+      const text = (cur.answer || '').trim()
+      if (cur.running) sawRunning = true
+      // 这一轮的新回答出现了：助手节点多了一条，或者文本已经不同于上一轮。
+      // 只认 turnCount 是不够的 —— 有的界面在原节点里追加，永远不增加计数。
+      if (!fresh) {
+        if (cur.turnCount > baseTurns || (text && text !== baseAnswer)) {
+          fresh = true
+          answer = text
+          calm = 0
         } else {
-          answer = now
-          still = 0
+          continue
         }
       }
+      // 文本稳定就算答完。界面的"运行中"状态偶尔不回落（停止按钮残留、状态滞后），
+      // 所以跑着的时候给一个更长的静默窗口，不能一直等到 20 分钟超时。
+      if (text && text === answer) {
+        calm += 1
+        if (calm >= (cur.running ? 20 : 2)) break
+      } else {
+        answer = text || answer
+        calm = 0
+      }
     }
+    if (!fresh) throw Object.assign(new Error('Loomy 没有产生新的回答（这条可能没发出去）'), { code: 'NO_NEW_REPLY' })
 
     const end = await read()
     return {
@@ -393,6 +410,8 @@ export function createLoomyChat(options = {}) {
     newConversation,
     openConversation,
     conversations: async () => (await read()).tasks,
+    /** 让上层 ACP 按这一轮的真实预算等，而不是写死 10 分钟 */
+     replyTimeoutMs: cfg.replyTimeoutMs,
     ensureModel,
     currentModel,
     listModels,

@@ -51,7 +51,9 @@ export async function waitForPort(port = DEFAULT_PORT, timeoutMs = 30_000) {
 export async function connectPage({ port = DEFAULT_PORT, match = 'WorkBuddy', retryMs = 8_000 } = {}) {
   const patterns = (Array.isArray(match) ? match : [match]).filter(Boolean)
   const hitOf = list => {
-    const pages = list.filter(t => t.type === 'page')
+    // 埋点/统计/devtools 页面也挂在同一个调试口上，且 URL 里常常也带着产品名。
+    // 连上去不会报错，但求值拿到的是空页面，窗口一关还可能把命令挂到超时。
+    const pages = list.filter(t => t.type === 'page' && !/analytics|collector|devtools|\.asar\/electron\//i.test(String(t.url)))
     if (!pages.length) return null
     const hit = pages.find(t => patterns.some(p => (p instanceof RegExp ? p : new RegExp(escapeRe(String(p)), 'i')).test(`${t.title} ${t.url}`)))
     return hit ?? pages.find(t => String(t.url).startsWith('file://')) ?? pages[0]

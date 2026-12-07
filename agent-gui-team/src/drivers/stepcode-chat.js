@@ -1,4 +1,4 @@
-/**
+﻿/**
  * StepCode 的会话级驱动。
  *
  * 官方描述是「套在 StepCode Web host 外面的 Electron 壳」，整个界面是一个 data:text/html 的 SPA。
@@ -65,6 +65,9 @@ const READ_STEPCODE = `(() => {
     sendBox: sendBtn ? box(sendBtn) : null,
     running: !!stopBtn,
     turnCount: turns.length,
+    // 助手侧的轮次：判"这一轮答完没"只能数它。turns 里还含用户消息，
+    // 用户消息一渲染 turnCount 就变大，那一刻 answer 还是上一轮的答案。
+    assistantCount: assistants.length,
     answer: last ? (last.innerText || '').trim() : '',
     model: modelBtn ? txt(modelBtn) : '',
     account: accountBtn ? (accountBtn.getAttribute('aria-label') || '') : '',
@@ -221,25 +224,38 @@ export function createStepcodeChat(options = {}) {
     await clickBox(s2.sendBox)
 
     let sawRunning = false
+    let fresh = false
     let answer = ''
-    let still = 0
+    let calm = 0
+    const baseAnswer = s.answer || ''
+    const baseAssistants = s.assistantCount ?? 0
     const deadline = Date.now() + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
       await sleep(cfg.stepMs)
       const cur = await read()
-      if (cur.running) { sawRunning = true; still = 0; answer = cur.answer || answer; continue }
-      if (cur.turnCount > baseTurns || sawRunning) {
-        const now = cur.answer
-        if (now && now === answer) {
-          still += 1
-          if (still >= 2) break
+      const text = (cur.answer || '').trim()
+      if (cur.running) sawRunning = true
+      // 只认"多出来的一条助手回答"，用户消息不算；文本变了也算
+      if (!fresh) {
+        if ((cur.assistantCount ?? 0) > baseAssistants || (text && text !== baseAnswer)) {
+          fresh = true
+          answer = text
+          calm = 0
         } else {
-          answer = now
-          still = 0
+          continue
         }
       }
+      // 文本稳定就算答完；"运行中"状态偶尔不回落，跑着时给更长的静默窗口
+      if (text && text === answer) {
+        calm += 1
+        if (calm >= (cur.running ? 20 : 2)) break
+      } else {
+        answer = text || answer
+        calm = 0
+      }
     }
+    if (!fresh) throw Object.assign(new Error('StepCode 没有产生新的回答（这条可能没发出去）'), { code: 'NO_NEW_REPLY' })
 
     const end = await read()
     const text = cleanStepcodeReply(end.answer || answer)
@@ -271,6 +287,8 @@ export function createStepcodeChat(options = {}) {
     newConversation,
     openConversation,
     conversations: async () => (await read()).tasks,
+    /** 让上层 ACP 按这一轮的真实预算等，而不是写死 10 分钟 */
+     replyTimeoutMs: cfg.replyTimeoutMs,
     ensureModel,
     currentModel,
     listModels,

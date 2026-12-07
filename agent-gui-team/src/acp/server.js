@@ -54,7 +54,7 @@ export function promptTextOf(prompt) {
  *   不上报的话，ds-bot 的 Bot 详情里"模型"只有一项「CLI 默认」——因为 ACP 侧没声明过别的。
  * @param {Function} [deps.readCurrentModel] 读 GUI 当前模型（可选，读不到就用 models[0]）
  */
-export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy', models = [], readCurrentModel, botFolders }) {
+export function createAcpServer({ chat, sessions, log = () => {}, write, defaultCwd = process.cwd(), agentName = 'WorkBuddy', models = [], readCurrentModel, botFolders, heartbeatMs = 30_000 }) {
   const send = message => write(message)
   // Bot 的「工作文件夹」只有 DS Bot 自己知道，且它不会随会话搬：换完目录，老会话的
   // cwd 还是旧的。所以每轮拿会话里认出的 Bot 名去它的状态文件对一次。
@@ -67,7 +67,17 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     } catch {}
   }
   const reply = (id, result) => send({ jsonrpc: '2.0', id, result })
-  const fail = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } })
+  // JSON-RPC 要求 code 是整数：驱动抛的 'GUI_TIMEOUT' / 'NO_DRIVER' 这类字符串统一折成 -32000，
+  // 原始 code 放进 data.kind，方便排查又不违反协议
+  const fail = (id, code, message, data) => send({
+    jsonrpc: '2.0',
+    id,
+    error: {
+      code: Number.isInteger(code) ? code : -32000,
+      message,
+      ...(data ? { data } : {}),
+    },
+  })
   const notify = (method, params) => send({ jsonrpc: '2.0', method, params })
 
   /** acpSessionId → { label, cwd, controller } */
@@ -79,6 +89,9 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     gate = next.catch(() => {})
     return next
   }
+
+  /** bot:<名字> → { text, at }：换了 ACP 会话也要认得出"同一句刚发过" */
+  const recentSends = new Map()
 
   /** 从 ds-bot 的文本里认出 Bot 名（认不出就空串，沿用 ACP 给的 cwd） */
   const botNameOf = text => {
@@ -96,6 +109,17 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     const entry = live.get(acpId)
     const known = sessions.get(acpId)?.label
     if (known && await chat.openConversation(known)) return
+    // 同一个 Bot 换了一条 ACP 会话（切配置、进程重建都会换 acpId）时，接着用它上次
+    // 那张卡。否则每换一次配置就新建一张空卡、再往里发一条消息，看起来就是"切得太快
+    // 会冒出好几条会话消息"。目录不同的不接：卡片的目录写死在 GUI 会话里，接错卡
+    // 会让文件操作落回旧目录。
+    const reused = entry?.botName ? sessions.findByBot?.(entry.botName, cwd) : ''
+    if (reused && reused !== known && await chat.openConversation(reused)) {
+      if (sessions.get(acpId)?.label !== reused) sessions.set(acpId, reused, cwd, entry.botName)
+      if (entry) entry.cwd = cwd ?? entry.cwd
+      log(`会话 ${acpId} 接回「${entry.botName}」原来的会话卡：${reused}`)
+      return
+    }
     await chat.newConversation()
     if (entry) entry.cwd = cwd ?? entry.cwd
   }
@@ -104,6 +128,35 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     const entry = live.get(acpId)
     if (!entry) throw rpcError(-32002, 'Unknown session')
     if (!text) return { stopReason: 'end_turn' }
+
+    // 同一条会话里 0.8 秒内出现一模一样的文本：连点/立刻重试，不是用户真要再说一遍
+    if (entry.lastSent?.text === text && Date.now() - entry.lastSent.at < 800) {
+      log(`会话 ${acpId} 0.8 秒内收到完全相同的消息，跳过重复投递`)
+      return { stopReason: 'end_turn' }
+    }
+
+    // GUI 没开就先拉起来：下面的 ensureModel / openConversation / newConversation 都要碰窗口，
+    // 只等 ask 再启动的话，前面这几步会先在 waitForPort 上磨 15 秒然后失败。
+    // 心跳从这里就起：ds-bot 对本地 Agent 有 10 分钟空闲上限（adapter.js 的 IDLE_CLOSE_MS），
+    // 计时器只被 ACP 的 session/update 通知重置 —— adapter 把 prompt 的 onProgress 直接绑到
+    // scheduleIdle，而 acp.js 里任何 sessionUpdate 是字符串的 update 都会回调它。
+    // 整轮里"启动 GUI / 切模型 / 新建会话 / 等回答"都可能长时间不出声，只包住 ask 会漏掉
+    // 前三段（MiniMax Code 这种启动慢的就在这一步被判 stalled）。所以整段包住。
+    // 非标准类型：acp.js 的 switch 落到 default 分支，不 push 任何事件，聊天界面完全无感。
+    const beatTimer = setInterval(() => {
+      if (signal?.aborted) return
+      notify('session/update', { sessionId: acpId, update: { sessionUpdate: 'x.dsh.heartbeat' } })
+    }, heartbeatMs)
+    beatTimer.unref?.()
+    try {
+      return await deliver(acpId, entry, text, signal)
+    } finally {
+      clearInterval(beatTimer)
+    }
+  }
+
+  async function deliver(acpId, entry, text, signal) {
+    await chat.ready?.(signal)
 
     // Bot 详情里选了具体模型就先切过去（每轮核对：已经是它就不动）
     const wantName = entry.modelId ? guiNameOf(models.find(m => m.modelId === entry.modelId)) : ''
@@ -125,6 +178,15 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     // 认出来的 Bot 跟这张 GUI 会话卡一起存下来，ACP 重启后不必再认一次
     const kept = sessions.get(acpId)
     if (entry.botName && kept?.label && kept.bot !== entry.botName) sessions.set(acpId, kept.label, entry.cwd, entry.botName)
+
+    // 按 Bot 再挡一次：切配置会让 ds-bot 换一条 ACP 会话，再把同一句话发一遍。
+    // 只挡"换了会话的那种重发"——同一条会话里用户自己又说一遍相同的话，那是真要说。
+    const sendKey = entry.botName ? `bot:${entry.botName}` : acpId
+    const recent = recentSends.get(sendKey)
+    if (recent && recent.acpId !== acpId && recent.text === text && Date.now() - recent.at < 5000) {
+      log(`Bot「${entry.botName || acpId}」换了会话后 5 秒内重发同一句，跳过`)
+      return { stopReason: 'end_turn' }
+    }
 
     await ensureConversation(acpId, entry.cwd)    // ACP 没有独立的 system 通道：ds-bot 会把团队指令、Bot 身份和本轮消息一起
     // 拼进这次 prompt 的文字里，所以这里原样交给 GUI，不再套我们自己的抬头。
@@ -149,7 +211,10 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
 
     let res
     try {
-      res = await chat.ask(outText, { signal, timeoutMs: 10 * 60_000 })
+      // 上限跟着驱动自己的 replyTimeoutMs 走，再留一分钟收尾；原来写死 10 分钟，
+      // 跟 ds-bot 的空闲上限撞在一起，任务型 GUI 根本等不到回答就超时。
+      const budget = (chat.replyTimeoutMs ?? 20 * 60_000) + 60_000
+      res = await chat.ask(outText, { signal, timeoutMs: budget })
     } catch (error) {
       // 被取消不是故障：ds-bot 等着 cancelled 这个词
       if (signal?.aborted || error?.code === 'ABORTED') return { stopReason: 'cancelled' }
@@ -157,6 +222,8 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
     }
 
     // 先告诉它这张卡现在叫什么，再流式吐字
+    entry.lastSent = { text, at: Date.now() }
+    recentSends.set(sendKey, { text, at: entry.lastSent.at, acpId })
     if (res.conversationLabel) sessions.set(acpId, res.conversationLabel, live.get(acpId)?.cwd, live.get(acpId)?.botName)
     for (const piece of chunkText(res.text)) {
       if (signal?.aborted) break
@@ -256,6 +323,14 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       const acpId = String(params?.sessionId ?? '')
       if (!live.has(acpId)) throw rpcError(-32002, 'Unknown session')
       const text = promptTextOf(params?.prompt)
+      // 上一条刚成功、这条逐字相同 → 连点/上游立刻重试。在入队前就丢，
+      // 别让它排在队尾等上一条跑完再被判掉。窗口只给 0.8 秒：
+      // 再慢一点就是用户自己要说的第二遍，不能吞。
+      const seen = live.get(acpId).lastSent
+      if (text && seen?.text === text && Date.now() - seen.at < 800) {
+        log(`会话 ${acpId} 0.8 秒内重复消息，入队前丢弃`)
+        return { stopReason: 'end_turn' }
+      }
       // 全局只有一个 GUI 窗口：排队
       return serial(async () => {
         const controller = new AbortController()
@@ -331,10 +406,12 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       const out = handler(params)
       Promise.resolve(out).then(
         result => reply(id, result ?? {}),
-        error => fail(id, error?.code ?? -32603, String(error?.message ?? error)),
+        error => fail(id, error?.code, String(error?.message ?? error),
+          typeof error?.code === 'string' ? { kind: error.code } : undefined),
       )
     } catch (error) {
-      fail(id, error?.code ?? -32603, String(error?.message ?? error))
+      fail(id, error?.code, String(error?.message ?? error),
+        typeof error?.code === 'string' ? { kind: error.code } : undefined)
     }
   }
 

@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 豆包工作（Doubao 2.38.20，Chromium 147，Electron，CDP 9236）的会话级驱动。
  *
  * 和别的 GUI 最大的不同：这是用户日常在用的主应用，办公模式本身就跑在里面。
@@ -403,12 +403,20 @@ export function createDoubaoChat(options = {}) {
     let sawRunning = false
     let answer = ''
     let still = 0
+    let quiet = 0
     const deadline = Date.now() + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
       await sleep(cfg.stepMs)
       const cur = await read()
-      if (cur.running) { sawRunning = true; still = 0; answer = cur.answer || answer; continue }
+      if (cur.running) {
+        sawRunning = true
+        still = 0
+        // running 偶尔不回落：文本几十秒没动就别等了
+        if (cur.answer && cur.answer === answer) { quiet += 1; if (quiet >= 20) break }
+        else { quiet = 0; answer = cur.answer || answer }
+        continue
+      }
       if (cur.turnCount > baseTurns) {
         const now = cur.answer
         if (now && now === answer) {
@@ -457,6 +465,8 @@ export function createDoubaoChat(options = {}) {
     newConversation,
     openConversation,
     conversations: async () => (await read()).tasks,
+    /** 让上层 ACP 按这一轮的真实预算等，而不是写死 10 分钟 */
+     replyTimeoutMs: cfg.replyTimeoutMs,
     ensureModel,
     currentModel,
     listModels,

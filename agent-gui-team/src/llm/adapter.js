@@ -130,6 +130,9 @@ export function createGuiAdapter({ chat, chats, targets, models, sessions, log =
 
     if (!user) return { text: '（这一轮没有收到文字）', label: '' }
 
+    // GUI 没开就先拉起来：下面切模型、切会话都要碰窗口
+    await g.ready?.(options?.signal)
+
     // 每轮投递前核对模型：选的是「模型名 · GUI 名」就切过去，已经是它就不动
     const wantModel = guiModelOf(options)
     if (wantModel && typeof g.ensureModel === 'function') {

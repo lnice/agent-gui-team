@@ -18,6 +18,14 @@ export const GUI_TARGETS = {
     exe: 'C:\\Program Files\\WorkBuddy\\WorkBuddy.exe',
     process: 'WorkBuddy-app',
     driver: 'workbuddy-chat',
+    // 自动拉起时窗口会在后台：不关掉遮挡检测，被别的窗口盖住就判定 hidden，
+    // 页面不接收点击和输入（症状：能连上、能读 DOM，但发不出去）
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
   },
   'workbuddy-ai': {
     id: 'workbuddy-ai',
@@ -27,6 +35,12 @@ export const GUI_TARGETS = {
     exe: 'C:\\Program Files\\WorkBuddyAI\\WorkBuddyAI.exe',
     process: 'WorkBuddyAI-app',
     driver: 'workbuddy-chat',
+    args: [
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
+      '--disable-background-timer-throttling',
+      '--disable-features=CalculateNativeWinOcclusion',
+    ],
   },
   // Trae CN：VS Code 系的 AI IDE，界面和 WorkBuddy 完全不同，走自己的驱动。
   // 免费模型 Kuka-T 常年在排队（实测 4000+ 位），默认切到便宜的 DeepSeek-V4.1-Flash。
@@ -136,7 +150,9 @@ export const GUI_TARGETS = {
     id: 'loomy',
     name: 'Loomy',
     port: 9231,
-    match: ['app/dist/index.html', 'Loomy'],
+    // 只认主界面。同端口还有 electron/analytics/collector.html（埋点页，路径里带 Loomy），
+    // 用裸 "Loomy" 会先命中它：连上去能求值，但页面是空的、还会在窗口关闭后挂住
+    match: [/\/app\/dist\/index\.html/i],
     exe: 'C:\\Program Files\\Loomy\\Loomy.exe',
     process: 'Loomy',
     driver: 'loomy-chat',

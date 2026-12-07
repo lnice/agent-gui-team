@@ -45,6 +45,22 @@ export function createSessionMap(root) {
   const load = () => (cache ??= readMap(root))
   return {
     get: sessionId => (sessionId ? load()[sessionId] : undefined),
+    /** 同一个 Bot 换过 ACP 会话后，回来找它上次用的那张卡（取最近一次）
+     *  给了 cwd 就只认同一目录的卡：卡片的目录固定在 GUI 会话里，
+     *  接错卡会让文件操作落回旧目录。 */
+    findByBot(bot, cwd) {
+      if (!bot) return ''
+      const norm = s => String(s ?? '').trim().replace(/[\\/]+$/, '').toLowerCase()
+      const want = norm(cwd)
+      let best = ''
+      let at = -1
+      for (const v of Object.values(load())) {
+        if (!v || v.bot !== bot || !v.label) continue
+        if (want && norm(v.cwd) !== want) continue
+        if (v.at >= at) { best = v.label; at = v.at }
+      }
+      return best
+    },
     set(sessionId, label, cwd, bot) {
       if (!sessionId || !label) return
       const map = load()

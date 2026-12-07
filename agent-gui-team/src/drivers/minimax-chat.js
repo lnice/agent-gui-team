@@ -381,12 +381,20 @@ export function createMinimaxChat(options = {}) {
     let sawRunning = false
     let answer = ''
     let still = 0
+    let quiet = 0
     const deadline = Date.now() + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
       await sleep(cfg.stepMs)
       const cur = await read()
-      if (cur.running) { sawRunning = true; still = 0; answer = cur.answer || answer; continue }
+      if (cur.running) {
+        sawRunning = true
+        still = 0
+        // running 偶尔不回落：文本几十秒没动就别等了
+        if (cur.answer && cur.answer === answer) { quiet += 1; if (quiet >= 20) break }
+        else { quiet = 0; answer = cur.answer || answer }
+        continue
+      }
       if (cur.turnCount > baseTurns && cur.finished && !cur.running) {
         const now = cur.answer
         if (now && now === answer) {
@@ -423,6 +431,8 @@ export function createMinimaxChat(options = {}) {
     newConversation,
     openConversation,
     conversations: async () => (await read()).tasks,
+    /** 让上层 ACP 按这一轮的真实预算等，而不是写死 10 分钟 */
+    replyTimeoutMs: cfg.replyTimeoutMs,
     ensureModel,
     currentModel,
     listModels,

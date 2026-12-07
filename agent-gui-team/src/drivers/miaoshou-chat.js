@@ -1,8 +1,10 @@
-/**
+﻿/**
  * 妙手（catpaw-moon）的会话级驱动，接口和其它 GUI 驱动一致。
  *
  * 真机摸出来的桩（妙手 2026.1116 / Electron 148 / CDP 9228）：
- *   输入框   DIV.catpaw-editor__content.mc-input（Lexical 编辑器，contenteditable，必须 Input.insertText）
+ *   输入框   DIV.catpaw-editor__content[contenteditable="true"]（Lexical，必须 Input.insertText）。
+ *            同一套类名也用来渲染已发出的消息，那些是 contenteditable="false" 且撑满整列，
+ *            不过滤就会插到只读消息里，发送按钮永远停在「请输入内容后再发送」。
  *            注意页面上有两个同名节点，要取"在视口里"的那个（另一个 y 是负的）
  *   发送     button[aria-label="发送"]；空了会变成 aria-label="请输入内容后再发送" 且 disabled
  *   运行中   button[aria-label="停止"]
@@ -19,8 +21,13 @@ import { parseModelLabel } from './model-label.js'
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 export const MIAOSHOU_SELECTORS = {
-  editable: '.catpaw-editor__content',
-  send: 'button[aria-label="发送"]',
+  // 只有 contenteditable="true" 的那个才是输入框。妙手拿同一套 Lexical 类名渲染
+  // 已发出的消息（contenteditable="false"、撑满整列），不加这个限定会取到那条只读
+  // 消息，往里插字什么也不会发生，发送按钮永远停在「请输入内容后再发送」。
+  editable: '.catpaw-editor__content[contenteditable="true"]',
+  // 空输入时按钮的 aria-label 是「请输入内容后再发送」，有内容才变「发送…」。
+  // 只认「发送」的话，空态下根本找不到按钮，插入成功的判定也就恒为 false。
+  send: 'button[aria-label^="发送"], button[aria-label="请输入内容后再发送"]',
   stop: 'button[aria-label="停止"]',
   message: '.catpaw-chatview-message',
   markdown: '.catpaw-ui-markdown',
@@ -47,9 +54,11 @@ const READ_MIAOSHOU = `(() => {
   const stopBtn = [...document.querySelectorAll(q.stop)].find(vis) || null;
 
   const msgs = [...document.querySelectorAll(q.message)].filter(vis);
-  const last = msgs[msgs.length - 1] || null;
-  const md = last ? last.querySelector(q.markdown) : null;
-  const answer = md ? (md.innerText || '').trim() : (last ? (last.innerText || '').trim() : '');
+  // 只从"带 markdown 的消息"里取答案：最后一条往往正是刚发出去的用户消息，
+  // 那时候它没有正文节点，拿 innerText 会把用户自己说的话当成回答返回。
+  const answered = msgs.filter(m => m.querySelector(q.markdown));
+  const last = answered[answered.length - 1] || null;
+  const answer = last ? (last.querySelector(q.markdown).innerText || '').trim() : '';
 
   // 新任务按钮：侧栏第一项「新任务」
   const newBtn = [...document.querySelectorAll('button')].filter(vis).find(b => txt(b) === '新任务') || null;
@@ -75,10 +84,12 @@ const READ_MIAOSHOU = `(() => {
     hasEditable: !!editable,
     editing: editable ? box(editable) : null,
     editorText: editable ? (editable.innerText || '').trim().slice(0, 200) : null,
-    sendEnabled: !!sendBtn,
+    // 按钮存在不等于可点：空输入时它是 disabled 的，得看 disabled 才算数
+    sendEnabled: !!sendBtn && sendBtn.disabled !== true,
     sendBox: sendBtn ? box(sendBtn) : null,
     running: !!stopBtn,
     msgCount: msgs.length,
+    answerCount: answered.length,
     answer,
     model: modelEl ? (modelEl.innerText || '').trim() : '',
     account: nameEl ? (nameEl.innerText || '').trim() : '',
@@ -306,6 +317,8 @@ export function createMiaoshouChat(options = {}) {
     }
 
     const baseCount = s.msgCount
+    const baseAnswers = s.answerCount ?? 0
+    const baseAnswer = s.answer || ''
     const p = await ensure()
 
     await clearEditor()
@@ -325,25 +338,37 @@ export function createMiaoshouChat(options = {}) {
     await clickBox(s2.sendBox)
 
     let sawRunning = false
+    let fresh = false
     let answer = ''
-    let still = 0
+    let calm = 0
     const deadline = Date.now() + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
       if (signal?.aborted) throw Object.assign(new Error('已取消'), { code: 'ABORTED' })
       await sleep(cfg.stepMs)
       const cur = await read()
-      if (cur.running) { sawRunning = true; still = 0; answer = cur.answer || answer; continue }
-      if (cur.msgCount > baseCount || sawRunning) {
-        const now = cur.answer
-        if (now && now === answer) {
-          still += 1
-          if (still >= 2) break
+      const text = (cur.answer || '').trim()
+      if (cur.running) sawRunning = true
+      // 只认"多出来的一条助手回答"。以前用 msgCount（含用户消息）判断，用户消息
+      // 一渲染就开始比文本，连续发消息时会拿着上一轮的答案收工。
+      if (!fresh) {
+        if ((cur.answerCount ?? 0) > baseAnswers || (text && text !== baseAnswer)) {
+          fresh = true
+          answer = text
+          calm = 0
         } else {
-          answer = now
-          still = 0
+          continue
         }
       }
+      // 文本稳定就算答完；"运行中"状态偶尔不回落，跑着时给更长的静默窗口
+      if (text && text === answer) {
+        calm += 1
+        if (calm >= (cur.running ? 20 : 2)) break
+      } else {
+        answer = text || answer
+        calm = 0
+      }
     }
+    if (!fresh) throw Object.assign(new Error('妙手没有产生新的回答（这条可能没发出去）'), { code: 'NO_NEW_REPLY' })
 
     const end = await read()
     const text = cleanMiaoshouReply(end.answer || answer)
@@ -378,6 +403,8 @@ export function createMiaoshouChat(options = {}) {
     newConversation,
     openConversation,
     conversations: async () => (await read()).tasks,
+    /** 让上层 ACP 按这一轮的真实预算等，而不是写死 10 分钟 */
+     replyTimeoutMs: cfg.replyTimeoutMs,
     ensureModel,
     currentModel,
     listModels,

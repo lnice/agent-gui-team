@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Trae CN 的会话级驱动：和 workbuddy-chat.js 对外接口一致，
  * 上层（LLM 适配器 / ACP / 通道池）不需要知道底下是哪个 GUI。
  *
@@ -430,6 +430,7 @@ export function createTraeChat(options = {}) {
     let sawRunning = false
     let answer = ''
     let still = 0
+    let quiet = 0
     let notices = []
     const deadline = Date.now() + cfg.replyTimeoutMs
     while (Date.now() < deadline) {
@@ -448,7 +449,14 @@ export function createTraeChat(options = {}) {
         throw Object.assign(new Error(`Trae 排队中：${notices.find(n => QUEUE_RE.test(n)).slice(0, 120)}`), { code: 'GUI_FAILED' })
       }
 
-      if (cur.running) { sawRunning = true; still = 0; continue }
+      if (cur.running) {
+        sawRunning = true
+        still = 0
+        // running 偶尔不回落（停止按钮残留、状态滞后）：文本几十秒没动就别等了
+        if (cur.answer && cur.answer === answer) { quiet += 1; if (quiet >= 20) break }
+        else { quiet = 0; answer = cur.answer || answer }
+        continue
+      }
       if (cur.turnCount > baseTurns && !cur.running) {
         const now = cur.answer
         if (now && now === answer) {
@@ -499,6 +507,8 @@ export function createTraeChat(options = {}) {
     newConversation,
     openConversation,
     conversations: async () => (await read()).tasks,
+    /** 让上层 ACP 按这一轮的真实预算等，而不是写死 10 分钟 */
+     replyTimeoutMs: cfg.replyTimeoutMs,
     ensureModel,
     currentModel,
     listModels,

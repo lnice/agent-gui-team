@@ -251,6 +251,8 @@ export function createChatGui(options = {}) {
     newConversation,
     openConversation,
     conversations,
+    /** 让上层 ACP 按这一轮的真实预算等，而不是写死 10 分钟 */
+    replyTimeoutMs: cfg.replyTimeoutMs,
     currentModel,
     listModels,
     ensureModel,
