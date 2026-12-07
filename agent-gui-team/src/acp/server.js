@@ -29,7 +29,23 @@ export function chunkText(text, size = 80) {
   const source = String(text ?? '')
   if (!source) return []
   const out = []
-  for (let i = 0; i < source.length; i += size) out.push(source.slice(i, i + size))
+  let buf = ''
+  for (const line of source.split('\n')) {
+    // 单行本身就超长（比如一长串没有换行的正文）再硬切，保持"逐段冒出来"的手感
+    const pieces = line.length <= size
+      ? [line]
+      : Array.from({ length: Math.ceil(line.length / size) }, (_, i) => line.slice(i * size, (i + 1) * size))
+    for (const [i, piece] of pieces.entries()) {
+      const body = i === 0 && buf ? `\n${piece}` : piece
+      if (buf && buf.length + body.length > size) {
+        out.push(buf)
+        buf = piece
+      } else {
+        buf += body
+      }
+    }
+  }
+  if (buf) out.push(buf)
   return out
 }
 

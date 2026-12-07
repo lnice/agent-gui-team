@@ -23,6 +23,7 @@ import { resolveTarget } from './targets.js'
 import { ensureRunning } from './launch.js'
 import { windowState, minimizeWindow } from './win-focus.js'
 import { startApprovalWatch } from './approval.js'
+import { scanImages, diffImages, formatImages } from './images.js'
 
 /** driverOptions.sel 现在只服务 Trae 系：'solo' = 国际版 Solo 页那套 */
 const DRIVER_OPTIONS = {
@@ -91,8 +92,28 @@ function withAutoLaunch(chat, target, log) {
       const watcher = typeof options.onApproval === 'function'
         ? startApprovalWatch(chat, options.onApproval, { log })
         : null
+      // 界面图片：ACP 那条路只有文本块能过（ds-bot 侧 textOf 会丢掉 image），
+      // 所以先记下当前有哪些图，这一轮结束后把新出现的解析成本地路径贴到正文尾巴上。
+      const imgsOf = async () => {
+        if (typeof chat.raw !== 'function') return []
+        try {
+          return await scanImages(await chat.raw())
+        } catch {
+          return []
+        }
+      }
+      const imgsBefore = await imgsOf()
       try {
-        return await ask(prompt, options)
+        const res = await ask(prompt, options)
+        if (res && typeof res.text === 'string') {
+          try {
+            const added = diffImages(imgsBefore, await imgsOf())
+            if (added.length > 0) res.text += formatImages(added)
+          } catch {
+            /* 图片只是附赠信息，取不到就算了 */
+          }
+        }
+        return res
       } finally {
         watcher?.stop()
         chat.onApproval = prevApproval
