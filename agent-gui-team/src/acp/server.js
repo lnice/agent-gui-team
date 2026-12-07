@@ -25,8 +25,18 @@ const VERSION = '0.1.0'
 const rpcError = (code, message, data) => Object.assign(new Error(message), { code, data })
 
 /** 把长文本切成小段，前端看起来才像"正在说" */
-export function chunkText(text, size = 80) {
-  const source = String(text ?? '')
+/**
+ * GUI 会话卡是不是 ds-bot 探活留下的。探活的 cwd 建在系统临时目录（probeCwd），
+ * 它真的走了一遍 ACP，于是界面里多出一张以记忆审阅提示词开头的卡。这种卡不能当
+ * 正式会话接回来：目录在 Temp，历史还长，取回复时最容易被拿错段。
+ */
+export function isProbeLabel(label) {
+  const s = String(label ?? '')
+  if (/dsb-probe-/i.test(s)) return true
+  return /You keep the long-term memory of one Bot/i.test(s)
+}
+
+export function chunkText(text, size = 80) {  const source = String(text ?? '')
   if (!source) return []
   const out = []
   let buf = ''
@@ -146,28 +156,40 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
   /** bot:<名字> → { text, at }：换了 ACP 会话也要认得出"同一句刚发过" */
   const recentSends = new Map()
 
+  /** "WorkBuddy AI, 技术开发" 这种带角色后缀的名字，取前半段当 Bot 名 */
+  const cleanBotName = name => String(name ?? '').split(',')[0].trim()
+
   /** 从 ds-bot 的文本里认出 Bot 名（认不出就空串，沿用 ACP 给的 cwd） */
   const botNameOf = text => {
     const source = String(text ?? '')
     // 系统提示的身份段：# Your identity / You are <名字>, a Bot on the user's team in DS Bot.
     const who = /You are (.+?), a Bot on the user's team in DS Bot\./.exec(source)
-    if (who) return who[1].trim()
+    if (who) return cleanBotName(who[1])
     // 记忆审阅那类轮次只写一行：The Bot: <名字>[, <角色>].
     const line = /^The Bot: (.+?)(?:,|\.)\s*$/m.exec(source)
-    return line ? line[1].trim() : ''
+    return line ? cleanBotName(line[1]) : ''
   }
+
+  /**
+   * ds-bot 的探活轮次（probeCwd 建在系统临时目录里）会真的走一遍 ACP，
+   * 于是 GUI 里也多出一张以记忆审阅提示词开头的卡。那种卡是被拿来试通道的，
+   * 一旦被当成正式会话接回来，后面的提问就落在临时目录里，历史还特别长
+   * ——取回复时更容易拿错段。所以遇到就直接跳过，另起一张。
+   */
+  const isProbeCard = isProbeLabel
 
   /** 确保这个 ACP 会话有对应的 GUI 会话卡 */
   async function ensureConversation(acpId, cwd) {
     const entry = live.get(acpId)
-    const known = sessions.get(acpId)?.label
+    const remembered = sessions.get(acpId)?.label
+    const known = remembered && !isProbeCard(remembered) ? remembered : ''
     if (known && await chat.openConversation(known)) return
     // 同一个 Bot 换了一条 ACP 会话（切配置、进程重建都会换 acpId）时，接着用它上次
     // 那张卡。否则每换一次配置就新建一张空卡、再往里发一条消息，看起来就是"切得太快
     // 会冒出好几条会话消息"。目录不同的不接：卡片的目录写死在 GUI 会话里，接错卡
     // 会让文件操作落回旧目录。
     const reused = entry?.botName ? sessions.findByBot?.(entry.botName, cwd) : ''
-    if (reused && reused !== known && await chat.openConversation(reused)) {
+    if (reused && !isProbeCard(reused) && reused !== known && await chat.openConversation(reused)) {
       if (sessions.get(acpId)?.label !== reused) sessions.set(acpId, reused, cwd, entry.botName)
       if (entry) entry.cwd = cwd ?? entry.cwd
       log(`会话 ${acpId} 接回「${entry.botName}」原来的会话卡：${reused}`)

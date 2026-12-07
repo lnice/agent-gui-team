@@ -526,7 +526,6 @@ export function createChatGui(options = {}) {
     // 刚开始那一刻文字就是"稳定"的。所以要有实证：
     //   ① 界面上的「已完成」比投递前多了一个（这一轮确实收尾了），或
     //   ② 明确看到它跑过（停止按钮出现过）并且现在闲着。
-    let sawRunning = false
     let last = ''
     let still = 0
     let quiet = 0
@@ -542,7 +541,6 @@ export function createChatGui(options = {}) {
       assertNoDialog(cur)
 
       if (cur.running) {
-        sawRunning = true
         still = 0
         // running 偶尔不回落：文字几十秒没动，就按"已经收尾"处理
         if (cur.text && cur.text === last) { quiet += 1; if (quiet >= 20) { finished = true; break } }
@@ -552,12 +550,14 @@ export function createChatGui(options = {}) {
       }
       const done = countDone(cur.text)
       if (done > baseDone) { finished = true; break }
-      // 没有新的「已完成」（界面改版/极快回复）：文字确实动过 + 连续静止，也算说完
+      // 兜底（界面改版/极快回复，界面上没打出新的「已完成」）：本轮文字必须真的动过，
+      // 而且要静止够久。不能只凭"看见过停止按钮"就收工 —— WorkBuddy 点发送后停止按钮
+      // 必然闪一下，那会儿回复常常一个字还没冒出来，提前收工就会把上一轮的「已完成」
+      // 段落当成这一轮的答案返回（问模型却收到上一轮的红米 12C 方案）。
       if (cur.text === last) {
         still += 1
         const moved = cur.text !== before
-        const quietEnough = sawRunning ? still >= 3 : (moved && still >= 4 && Date.now() - startedAt > 3_000)
-        if (quietEnough) { finished = true; break }
+        if (moved && still >= 8) { finished = true; break }
       } else {
         still = 0
         last = cur.text
@@ -566,6 +566,11 @@ export function createChatGui(options = {}) {
     if (!finished) throw Object.assign(new Error('GUI 超时未答完'), { code: 'GUI_TIMEOUT' })
 
     const end = await read()
+    // 兜底路径可能一个「已完成」都没新增：再确认本轮确实留下了东西。
+    // 宁可报错让上层按未答复处理，也别把上一轮的答案当这轮的发出去。
+    if (countDone(end.text) <= baseDone && end.text === before) {
+      throw Object.assign(new Error('GUI 没有产生新回复（消息可能没发出去）'), { code: 'GUI_NO_REPLY' })
+    }
     const text = extractReply(end.text, prompt)
     const selected = end.cards.find(c => c.selected)
 
