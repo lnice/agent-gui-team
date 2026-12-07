@@ -104,6 +104,58 @@ export function createChatGui(options = {}) {
     return res.result?.value
   }
 
+  /** 在主进程上下文里直接跑一段 JS（要碰 BrowserWindow 时用） */
+  const mainEval = async (code) => {
+    const { send } = await ensure()
+    const res = await send('Runtime.evaluate', { expression: code, returnByValue: true, awaitPromise: true })
+    if (res.exceptionDetails) {
+      const detail = res.exceptionDetails.exception?.description ?? res.exceptionDetails.text
+      throw new Error(`主进程执行失败：${String(detail).split('\n')[0]}`)
+    }
+    return res.result?.value
+  }
+
+  /** 定位 Marvis 那个窗口（主进程侧） */
+  const WIN_OF = `const { BrowserWindow } = process.mainModule.require('electron')
+const __wins = BrowserWindow.getAllWindows()
+const win = __wins.find(w => String(w.webContents.getURL()).includes('marvis-client')) || __wins.find(w => w.isVisible()) || __wins[0]`
+
+  /**
+   * 把窗口亮出来并聚焦。
+   *
+   * 这一步不能省：窗口被最小化或隐藏时（"发完缩回任务栏"就会造成），页面处于
+   * 不可见状态，DOM 的 focus() 不生效、activeElement 根本不是输入框，
+   * execCommand 和 insertText 都会被直接吞掉——表现就是
+   * "Marvis 的输入框没找到或写不进去"。真机上 visible=false 时必然复现。
+   */
+  const ensureVisible = () => mainEval(`(async () => {
+  ${WIN_OF}
+  if (!win) throw new Error('Marvis 没有窗口')
+  if (win.isMinimized()) win.restore()
+  if (!win.isVisible()) win.show()
+  win.focus()
+  win.webContents.focus()
+  await new Promise(r => setTimeout(r, 400))
+  return win.isVisible()
+})()`)
+
+  /** 页面内：点一下编辑器、聚焦、把光标放到末尾 */
+  const FOCUS_EDITOR = `(() => {
+  const ed = document.querySelector('.ProseMirror');
+  if (!ed) return false;
+  ed.click();
+  ed.focus();
+  const sel = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(ed);
+  range.collapse(false);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  return document.activeElement === ed;
+})()`
+
+  const EDITOR_LEN = `(document.querySelector('.ProseMirror')?.innerText || '').trim().length`
+
   const READ_CHAT = `(() => {
   const q = ${JSON.stringify(CHAT_SELECTORS)};
   const textOf = el => (el ? (el.innerText || '').trim() : '');
@@ -125,26 +177,34 @@ export function createChatGui(options = {}) {
 
   const read = async () => evaluate(READ_CHAT)
 
-  const typeInto = async (text) => evaluate(`(() => {
-    const ed = document.querySelector(${JSON.stringify(CHAT_SELECTORS.editor)});
-    if (!ed) return false;
-    ed.focus();
-    const sel = window.getSelection();
-    const range = document.createRange();
-    range.selectNodeContents(ed);
-    sel.removeAllRanges();
-    sel.addRange(range);
-    document.execCommand('insertText', false, ${JSON.stringify(String(text ?? ''))});
-    return (ed.innerText || '').trim().length > 0;
-  })()`)
+  /**
+   * 往输入框写一句话。走主进程的 webContents.insertText —— 它是真实输入通道，
+   * ProseMirror 认；页面里的 execCommand('insertText') 在窗口不可见时会被吞掉。
+   * 写之前先确保窗口可见并聚焦，否则 activeElement 不是编辑器，写了也白写。
+   */
+  const typeInto = async (text) => {
+    await ensureVisible()
+    return mainEval(`(async () => {
+  ${WIN_OF}
+  if (!win) return false
+  const focused = await win.webContents.executeJavaScript(${JSON.stringify(FOCUS_EDITOR)})
+  if (!focused) return false
+  win.webContents.insertText(${JSON.stringify(String(text ?? ''))})
+  await new Promise(r => setTimeout(r, 350))
+  return (await win.webContents.executeJavaScript(${JSON.stringify(EDITOR_LEN)})) > 0
+})()`)
+  }
 
-  const clickSend = async () => evaluate(`(() => {
+  const clickSend = async () => {
+    await ensureVisible()
+    return evaluate(`(() => {
     const b = document.querySelector(${JSON.stringify(CHAT_SELECTORS.send)});
     if (!b) return 'no-button';
     if (/send-disabled/.test(String(b.className || ''))) return 'disabled';
     b.click();
     return 'ok';
   })()`)
+  }
 
   const newConversation = async () => {
     const ok = await evaluate(`(() => {
