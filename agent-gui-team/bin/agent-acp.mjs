@@ -85,14 +85,15 @@ const acpModels = catalog.map(m => ({
 }))
 log(`上报模型 ${acpModels.length} 个：${acpModels.slice(0, 4).map(m => m.name).join('、')}${acpModels.length > 4 ? '…' : ''}`)
 
-// 当前模型优先问 GUI，读不到就用缓存里记的（窗口没开也不至于报错）
-const cachedCurrent = readModelCache(root)?.targets?.[target.id]?.current ?? ''
+// 当前模型只信 GUI 实况。缓存里那份 current 是上次刷新时记的，GUI 换了模型它不会跟着变
+// （Trae 就是这么被报成 Kuka-T 的：缓存还停在旧模型，清单第一项恰好也是它），
+// 拿它当"当前"会把错值固化进 ds-bot 的会话模型选择里。读不到就报空，让上层显示默认。
 const currentModelName = async () => {
   try {
     const live = await Promise.race([chat.currentModel?.() ?? '', new Promise(r => setTimeout(() => r(''), 2500))])
-    return live || cachedCurrent
+    return live || ''
   } catch {
-    return cachedCurrent
+    return ''
   }
 }
 

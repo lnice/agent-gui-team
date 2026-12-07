@@ -36,6 +36,26 @@ export function isProbeLabel(label) {
   return /You keep the long-term memory of one Bot/i.test(s)
 }
 
+/**
+ * 按 GUI 里的原名，在模型清单里找对应的那一项；找不到就返回空串。
+ *
+ * 注意不能"找不到就取第一项"：清单顺序只是排序结果，跟 GUI 当前用哪个模型
+ * 毫无关系。Trae 的 Bot 显示成 Kuka-T 就是这么来的——读不到实况时拿了清单
+ * 第一项（Kuka-T）当当前模型，而 GUI 实际跑的是 DeepSeek-V4.1-Flash。
+ */
+export function matchModelId(models, now) {
+  const name = String(now ?? '')
+  if (!name) return ''
+  const hit = (models ?? []).find(m => {
+    // model 是 GUI 原名；老缓存只有 name，而 name 带倍率（"Kuka-T · 免费"），
+    // 得先把后缀切掉，否则永远比不上 GUI 触发器上的干净名字
+    const raw = m?.model ?? String(m?.name ?? '').split(' · ')[0].trim()
+    // GUI 触发器有时会多带一句备注（"DeepSeek-V4.1-Flash 闲时折扣"），所以要允许前缀
+    return raw && (name === raw || name.startsWith(`${raw} `) || name.includes(raw))
+  })
+  return hit?.modelId ?? ''
+}
+
 export function chunkText(text, size = 80) {  const source = String(text ?? '')
   if (!source) return []
   const out = []
@@ -377,7 +397,7 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
 
   /** presentModels() 的唯一出口：ACP 的 models 形状；没模型时保持老形状（空数组） */
   const modelPayload = (currentModelId) => (models.length
-    ? { currentModelId: currentModelId || models[0].modelId, availableModels: models }
+    ? { currentModelId: currentModelId || '', availableModels: models }
     : [])
 
   // name 是给人看的（可能带倍率），model 才是 GUI 里的原名
@@ -389,13 +409,9 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       const now = readCurrentModel
         ? await Promise.race([readCurrentModel(), new Promise(r => setTimeout(() => r(''), 3000))])
         : ''
-      const hit = models.find(m => {
-        const raw = guiNameOf(m)
-        return raw && now && (now === raw || now.startsWith(`${raw} `) || now.includes(raw))
-      })
-      return hit?.modelId ?? models[0]?.modelId
+      return matchModelId(models, now)
     } catch {
-      return models[0]?.modelId
+      return ''
     }
   }
 
