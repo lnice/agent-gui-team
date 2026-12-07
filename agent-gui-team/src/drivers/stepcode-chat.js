@@ -15,6 +15,7 @@
  *   账号     button.au-trigger[aria-label="账号：已登录"]
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 import { showWindow } from './win-focus.js'
 import { parseModelLabel } from './model-label.js'
 

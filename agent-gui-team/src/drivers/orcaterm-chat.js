@@ -21,6 +21,7 @@
  * 不会替它点批准。
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 import { showWindow } from './win-focus.js'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))

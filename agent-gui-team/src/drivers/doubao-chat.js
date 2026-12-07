@@ -23,6 +23,7 @@
  *   3. 发完消息 URL 会从 /chat 变成 /chat/<id>，会话标题由服务端回填，要等标题自己变
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 

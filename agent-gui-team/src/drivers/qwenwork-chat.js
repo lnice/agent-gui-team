@@ -15,6 +15,7 @@
  * 注意：它的模型菜单只有"速度档位（极低/较低/适中/较高）"，没有倍率，所以 note 取档位。
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 import { showWindow } from './win-focus.js'
 import { parseModelLabel } from './model-label.js'
 

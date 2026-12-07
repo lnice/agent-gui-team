@@ -13,6 +13,7 @@
  *   登录态    未登录时左下按钮 aria-label="登录"；登录后是「打开用户菜单」
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 import { showWindow } from './win-focus.js'
 import { parseModelLabel } from './model-label.js'
 

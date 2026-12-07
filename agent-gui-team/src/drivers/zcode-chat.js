@@ -14,6 +14,7 @@
  * 该提示条时直接抛 NO_MODEL，让上层显示"受限"而不是干等。
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 import { showWindow } from './win-focus.js'
 import { parseModelLabel } from './model-label.js'
 

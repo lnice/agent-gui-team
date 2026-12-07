@@ -15,6 +15,7 @@
  *   账号     左下角头像旁那行（例如「ln七月」）
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 import { showWindow } from './win-focus.js'
 import { parseModelLabel } from './model-label.js'
 

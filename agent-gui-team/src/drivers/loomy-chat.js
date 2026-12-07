@@ -19,6 +19,7 @@
  * 另外 Loomy 是做任务型的，一句话也可能跑一两分钟，超时给足。
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 import { showWindow } from './win-focus.js'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))

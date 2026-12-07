@@ -18,6 +18,7 @@
  * "任务计划条目"，还夹着工具调用；所以只认 toolcall-type=finish 的那条。
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 import { showWindow } from './win-focus.js'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))

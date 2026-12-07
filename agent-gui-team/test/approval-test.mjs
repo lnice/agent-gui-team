@@ -9,7 +9,7 @@
  */
 import assert from 'node:assert'
 import { createAcpServer } from '../src/acp/server.js'
-import { startApprovalWatch, probeApproval } from '../src/drivers/approval.js'
+import { startApprovalWatch, probeApproval, approvalBusy } from '../src/drivers/approval.js'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -191,4 +191,22 @@ async function runOnce(pick) {
   console.log('⑥ 探测无弹窗返回 null，通过')
 }
 
-console.log('\n授权链路：6 组断言全通过。')
+// ⑦ approvalBusy：审批挂起期间为真，处理完回落
+//    驱动的等待循环靠它判断"现在是在等人，不是答完了"
+{
+  const page = makePage()
+  const watcher = startApprovalWatch(
+    { raw: async () => page },
+    async () => { await sleep(700); return null },
+    { intervalMs: 100 },
+  )
+  page.popups = 1
+  await sleep(400)
+  assert.equal(approvalBusy(), true, '审批挂起期间应当为真')
+  await sleep(1_400)
+  assert.equal(approvalBusy(), false, '处理完之后应当回落，否则驱动会一直不判结束')
+  watcher.stop()
+  console.log('⑦ approvalBusy 起落正确，通过')
+}
+
+console.log('\n授权链路：7 组断言全通过。')

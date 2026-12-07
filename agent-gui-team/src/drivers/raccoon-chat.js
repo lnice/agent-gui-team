@@ -17,6 +17,7 @@
  * 另外点完发送后截图会卡（渲染忙），驱动里不要拿截图当探针。
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 import { showWindow } from './win-focus.js'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))

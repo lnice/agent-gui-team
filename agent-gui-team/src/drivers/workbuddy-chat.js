@@ -12,6 +12,7 @@
  * 这样 GUI 那边的历史天然分开，不会互相污染。
  */
 import { connectPage, waitForPort, until } from './cdp.js'
+import { approvalBusy } from './approval.js'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
