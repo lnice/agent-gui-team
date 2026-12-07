@@ -399,8 +399,9 @@ export function createTraeChat(options = {}) {
       s = await read()
     }
 
-    await ensureModel()
-
+    // 模型不在这里切：上层（ACP 的 deliver）已按 Bot 详情里选的那款切过。
+    // 这里再拿 cfg.model 兜底一次，会把用户选的模型覆盖回默认
+    // —— Trae 选好 Kuka-T，一投递又变回 DeepSeek-V4.1-Flash 就是这么来的。
     const baseTurns = s.turnCount
     const p = await ensure()
 

@@ -298,8 +298,7 @@ export function createQoderChat(options = {}) {
       s = await read()
     }
 
-    await ensureModel().catch(() => false)
-
+    // 同 Trae：模型由上层切，这里不再用默认值兜底，否则会盖掉用户的选择。
     const baseCount = s.replyCount
     const p = await ensure()
 

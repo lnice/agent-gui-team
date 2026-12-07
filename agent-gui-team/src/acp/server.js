@@ -311,12 +311,9 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
   async function deliver(acpId, entry, text, signal) {
     await chat.ready?.(signal)
 
-    // Bot 详情里选了具体模型就先切过去（每轮核对：已经是它就不动）
+    // Bot 详情里选的模型，等会话卡定下来之后再切（见下面 ensureConversation 之后）。
+    // 顺序不能反：新建会话会把 GUI 的模型重置回它自己的默认，先切后建等于白切。
     const wantName = entry.modelId ? guiNameOf(models.find(m => m.modelId === entry.modelId)) : ''
-    if (wantName && typeof chat.ensureModel === 'function') {
-      const ok = await chat.ensureModel(wantName).catch(error => { log(`切模型失败：${error?.message ?? error}`); return false })
-      if (!ok) log(`切不到「${wantName}」，按 GUI 当前模型继续`)
-    }
 
     // 先认人：DS Bot 每轮的身份段写着「You are <名字>, a Bot on the user's team in DS Bot.」。
     // 认出来之后，拿它当前的工作文件夹校正 cwd —— 用户在设置里换过目录时，会话头还是
@@ -341,7 +338,15 @@ export function createAcpServer({ chat, sessions, log = () => {}, write, default
       return { stopReason: 'end_turn' }
     }
 
-    await ensureConversation(acpId, entry.cwd)    // ACP 没有独立的 system 通道：ds-bot 会把团队指令、Bot 身份和本轮消息一起
+    await ensureConversation(acpId, entry.cwd)
+    // 会话卡确定之后再核对模型：已经是它就不动，不是才切。
+    // 驱动内部不再自己 ensureModel()，否则会拿它自己的默认值把这里选好的模型盖掉
+    // （Trae 选了 Kuka-T，下一轮 ask 又被切回 DeepSeek-V4.1-Flash）。
+    if (wantName && typeof chat.ensureModel === 'function') {
+      const ok = await chat.ensureModel(wantName).catch(error => { log(`切模型失败：${error?.message ?? error}`); return false })
+      if (!ok) log(`切不到「${wantName}」，按 GUI 当前模型继续`)
+    }
+    // ACP 没有独立的 system 通道：ds-bot 会把团队指令、Bot 身份和本轮消息一起
     // 拼进这次 prompt 的文字里，所以这里原样交给 GUI，不再套我们自己的抬头。
     // GUI 不吃 system 通道：这条会话的第一条消息先带上「工作目录 + 权限」约束，
     // 之后不再重复（换模式会重启 ACP 会话，新会话会重新带一次）。
