@@ -119,7 +119,7 @@ export function createZcodeChat(options = {}) {
     port: 9227,
     match: ['renderer/index.html'],
     stepMs: 900,
-    replyTimeoutMs: 20 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     // 发送后多久还没有新轮次就判"没开始回答"（ZCode 有时不回，干等 20 分钟没意义）
     startTimeoutMs: 120_000,
     // 新轮次已出现、但 assistant-row 一直为空时的宽限

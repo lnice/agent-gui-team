@@ -38,7 +38,19 @@ const sessions = createSessionMap(root)
 // 调试日志只写 stderr：stdout 是协议通道，混一个字都会让 ds-bot 解析失败
 const log = message => process.stderr.write(`[${target.id}] ${message}\n`)
 
-const chat = createChatFor(target.id, { port, match, log })
+// 单轮上限：显式传参 > 环境变量 > 驱动自带默认值。
+//
+// 为什么要有外部覆盖：每个驱动的默认值写在源码里，改一次要动十几个文件；
+// 而这个进程是 ds-bot 单独 spawn 的，读不到插件的 cordis 配置（maxTaskMinutes
+// 只管插件自己的派活面板和 llm 路由，管不到这里）。环境变量是最干净的口子，
+// 改完重连 Bot 就生效，不用改代码也不用动 ds-bot 的 localAgent 定义。
+//
+//   --task-minutes 45  或  AGENT_GUI_TASK_MINUTES=45
+const taskMinutes = Number(argOf('task-minutes', envOf('TASK_MINUTES') ?? 0))
+const replyOverride = Number.isFinite(taskMinutes) && taskMinutes > 0 ? { replyTimeoutMs: Math.round(taskMinutes * 60_000) } : {}
+
+const chat = createChatFor(target.id, { port, match, log, ...replyOverride })
+if (replyOverride.replyTimeoutMs) log(`单轮上限 ${taskMinutes} 分钟（外部指定）`)
 
 // 启动时探一次窗口：放后台，既不退出也不阻塞 initialize。
 //  - 不退出：ds-bot 挂载本地 Agent 时先发 initialize（不碰 GUI），exit(1) 会让它报

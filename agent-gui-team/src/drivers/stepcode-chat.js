@@ -105,7 +105,7 @@ export function createStepcodeChat(options = {}) {
     port: 9229,
     match: ['data:text/html'],
     stepMs: 900,
-    replyTimeoutMs: 20 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     process: 'StepCode',
     ...options,

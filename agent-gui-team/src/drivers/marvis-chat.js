@@ -47,7 +47,7 @@ export function createChatGui(options = {}) {
   const cfg = {
     port: 9237,
     stepMs: 900,
-    replyTimeoutMs: 10 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     ...options,
   }
 

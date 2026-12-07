@@ -121,7 +121,7 @@ export function createRaccoonChat(options = {}) {
     port: 9232,
     match: ['raccoon-desktop://'],
     stepMs: 900,
-    replyTimeoutMs: 20 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     process: '商汤小浣熊',
     ...options,

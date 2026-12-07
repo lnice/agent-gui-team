@@ -160,7 +160,7 @@ export function createDoubaoChat(options = {}) {
     port: 9236,
     match: ['doubao-chat/chat'],
     stepMs: 900,
-    replyTimeoutMs: 20 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     ...options,
   }

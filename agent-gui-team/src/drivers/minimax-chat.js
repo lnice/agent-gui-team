@@ -145,7 +145,7 @@ export function createMinimaxChat(options = {}) {
     port: 9234,
     match: ['app://./archon'],
     stepMs: 900,
-    replyTimeoutMs: 20 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     process: 'MiniMax Code',
     ...options,

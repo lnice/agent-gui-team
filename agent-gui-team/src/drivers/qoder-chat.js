@@ -114,7 +114,7 @@ export function createQoderChat(options = {}) {
     port: 9225,
     match: ['workbenchScope=primary', 'renderer/index.html'],
     stepMs: 800,
-    replyTimeoutMs: 10 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     process: 'Qoder CN',
     ...options,

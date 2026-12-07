@@ -135,7 +135,7 @@ export function createOrcatermChat(options = {}) {
     // 同一调试口下还有 dynamic-island.html 那个悬浮窗页面，必须只认根页（url 以 / 结尾）
     match: [/tauri\.localhost\/$/i],
     stepMs: 1200,
-    replyTimeoutMs: 20 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     process: 'OrcaTerm',
     ...options,

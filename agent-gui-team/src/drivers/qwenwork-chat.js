@@ -115,7 +115,7 @@ export function createQwenworkChat(options = {}) {
     port: 9230,
     match: ['renderer/index.html'],
     stepMs: 900,
-    replyTimeoutMs: 20 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     process: 'QwenWorkCN',
     ...options,

@@ -137,7 +137,7 @@ export function createQianwengoChat(options = {}) {
     port: 9233,
     match: ['qianwen.com/chat'],
     stepMs: 900,
-    replyTimeoutMs: 20 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     process: 'qianwen',
     ...options,

@@ -263,7 +263,7 @@ export function createChatGui(options = {}) {
     port: 9222,
     match: 'WorkBuddy',
     stepMs: 700,
-    replyTimeoutMs: 10 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     ...options,
   }
   let page = null

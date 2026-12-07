@@ -160,7 +160,7 @@ export function createTraeChat(options = {}) {
     port: 9224,
     match: 'TRAE',
     stepMs: 700,
-    replyTimeoutMs: 10 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: 'DeepSeek-V4.1-Flash',
     process: 'Trae CN',
     sel: TRAE_SELECTORS,

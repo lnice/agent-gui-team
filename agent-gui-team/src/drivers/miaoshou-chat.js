@@ -129,7 +129,7 @@ export function createMiaoshouChat(options = {}) {
     port: 9228,
     match: ['dist/index.html'],
     stepMs: 900,
-    replyTimeoutMs: 20 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     process: '妙手',
     ...options,

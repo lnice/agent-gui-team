@@ -152,7 +152,7 @@ export function createLoomyChat(options = {}) {
     match: ['dist/index.html'],
     stepMs: 1200,
     // Loomy 一句话常跑 1–3 分钟，给足
-    replyTimeoutMs: 25 * 60_000,
+    replyTimeoutMs: 30 * 60_000,
     model: '',
     process: 'Loomy',
     ...options,
