@@ -17,3 +17,6 @@ Thumbs.db
 
 # 手工探针脚本（真机摸 DOM 用的，不是正式测试）
 agent-gui-team/test/probe-*
+
+# 临时探测脚本（真机摸 DOM 用）
+agent-gui-team/test/_probe*.mjs
