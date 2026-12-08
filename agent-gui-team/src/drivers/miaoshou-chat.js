@@ -61,6 +61,33 @@ const READ_MIAOSHOU = `(() => {
   const last = answered[answered.length - 1] || null;
   const answer = last ? (last.querySelector(q.markdown).innerText || '').trim() : '';
 
+  // 每条回答处理完，妙手会把「已处理 Xs」徽章挂在回答**前面**，文档顺序是：
+  //   [用户消息] → [已处理 1m 29s] → [回答]
+  // 所以「最后一条回答的前一个节点就是徽章」= 这一轮真的收尾了。只看「文本几秒没变」
+  // 会把过渡语当答案——实测第 4 轮先吐一句"我补数据分析这块…"，检索 52 秒后才给正文，
+  // 驱动 1.8 秒就交卷了；而徽章只在处理完才出现，是唯一权威信号。
+  let sealed = false;
+  if (answered.length) {
+    const firstMsg = msgs[0];
+    const lastAnswerMsg = answered[answered.length - 1];
+    let root = firstMsg.parentElement;
+    while (root && !root.contains(lastAnswerMsg)) root = root.parentElement;
+    if (root) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+      const items = [];
+      while (walker.nextNode()) {
+        const el = walker.currentNode;
+        const isMsg = el.matches(q.message);
+        const isBtn = el.tagName === 'BUTTON';
+        if ((!isMsg && !isBtn) || !vis(el)) continue;
+        if (isMsg) items.push(el.querySelector(q.markdown) ? 'A' : 'U');
+        else if (/已处理\\s*[0-9.]+/.test((el.innerText || '').trim())) items.push('M');
+      }
+      const lastA = items.lastIndexOf('A');
+      sealed = lastA > 0 && items[lastA - 1] === 'M';
+    }
+  }
+
   // 新任务按钮：侧栏第一项「新任务」
   const newBtn = [...document.querySelectorAll('button')].filter(vis).find(b => txt(b) === '新任务') || null;
 
@@ -91,6 +118,7 @@ const READ_MIAOSHOU = `(() => {
     running: !!stopBtn,
     msgCount: msgs.length,
     answerCount: answered.length,
+    sealed: sealed,
     answer,
     model: modelEl ? (modelEl.innerText || '').trim() : '',
     account: nameEl ? (nameEl.innerText || '').trim() : '',
@@ -362,10 +390,15 @@ export function createMiaoshouChat(options = {}) {
           continue
         }
       }
-      // 文本稳定就算答完；"运行中"状态偶尔不回落，跑着时给更长的静默窗口
+      // 收工只认妙手自己的完成信号：本轮多了一条回答，且这条回答前面挂着「已处理」徽章。
+      // 光看文本静止不收工——检索阶段界面本来就是静的，那 1.8 秒静止正好会把
+      // 「我补数据分析这块…」这种过渡语当答案交出去（真答案 52 秒后才到）。
+      // 个别情况徽章不出现，用 60 秒无变化兜底，免得干等到总超时。
       if (text && text === answer) {
         calm += 1
-        if (calm >= (cur.running ? 20 : 2)) break
+        const sealed = !!cur.sealed && (cur.answerCount ?? 0) > baseAnswers
+        if (sealed && calm >= 2) break
+        if (calm >= 67) break
       } else {
         answer = text || answer
         calm = 0
